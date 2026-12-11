@@ -11,7 +11,7 @@ BUNDLE_ID="com.yie1d.pounce"
 CERT_NAME="${POUNCE_CERT:-$( [ -f scripts/.signing ] && head -1 scripts/.signing || true )}"
 APP="build/$APP_NAME.app"
 DEST="/Applications/$APP_NAME.app"
-VERSION="0.1.0"
+VERSION="${POUNCE_VERSION:-0.1.0}"   # 发布时由 CI 按标签传进来
 BUILD_NO="$(date +%Y%m%d%H%M)"
 
 # 有固定的自签名证书就用它（重新编译后辅助功能权限不丢）；没有就用临时签名，每次重新编译后要重新给权限
