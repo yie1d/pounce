@@ -1,0 +1,48 @@
+# 推一个 v* 标签（如 v0.2.0）：在 GitHub 的 Mac 上编译、跑测试、打 zip，发到 Releases。
+# 手动运行（Actions 页面点 Run workflow）：只编译和测试，安装包作为附件留在这次运行里，不发版。
+# CI 里没有作者的证书，用临时签名；用户装完后要跑一次 xattr，见 README。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Swift 版本
+        run: swift --version
+
+      - name: 测试
+        run: swift test --disable-sandbox
+
+      - name: 编译打包
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export POUNCE_VERSION="${GITHUB_REF_NAME#v}"; fi
+          scripts/build.sh --no-install
+          ditto -c -k --keepParent build/Pounce.app build/Pounce.zip
+          codesign --verify --strict build/Pounce.app
+          lipo -archs build/Pounce.app/Contents/MacOS/Pounce
+
+      - name: 留存安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pounce
+          path: build/Pounce.zip
+
+      - name: 发布
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/Pounce.zip \
+            --title "Pounce ${GITHUB_REF_NAME#v}" \
+            --notes "只支持 Apple 芯片，macOS 14 以上。安装步骤见 README：下载后先跑 xattr -dr com.apple.quarantine /Applications/Pounce.app" \
+            || gh release upload "$GITHUB_REF_NAME" build/Pounce.zip --clobber
