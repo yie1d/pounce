@@ -122,7 +122,7 @@ struct ShellPage: View {
                 }
                 .pickerStyle(.radioGroup)
             } footer: {
-                Text("例：> git status。选中后按 ⌥↩ 用另一种方式执行。").font(.caption).foregroundStyle(.secondary)
+                Text("例：> git status。↩ 在终端执行；⌥↩ 换一种方式开终端；⌘↩ 后台执行，不开终端，也不提示结果；想看输出或错误，就用 ↩ 在终端跑。").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

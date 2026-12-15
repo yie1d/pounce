@@ -37,6 +37,11 @@ final class ActionRunner {
         switch spec.kind {
         case .primary: primary(item)
         case .reveal:
+            if case .shell(let cmd) = item.payload {
+                panel.hide()
+                runDetached(cmd)
+                return
+            }
             if case .process(_, _, let pp) = item.payload, !pp.isEmpty {
                 panel.hide()
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: ProcessProvider.appBundle(pp) ?? pp)])
@@ -124,7 +129,7 @@ final class ActionRunner {
                 runShell(v, alternate: false)
             case .exec:
                 panel.hide()
-                execInBackground(v, title: item.title)
+                runDetached(v)
             }
         case .entryGroup: enter(item)
         case .shell(let cmd):
@@ -193,41 +198,15 @@ final class ActionRunner {
         runShell("cd " + Terminal.shellQuote(p), alternate: false)
     }
 
-    /// _do: exec：用登录 shell 在后台跑，不开终端。输出不显示也不存；出错或超时发系统通知
-    func execInBackground(_ cmd: String, title: String) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            p.arguments = ["-lc", cmd]
-            p.standardInput = FileHandle.nullDevice
-            p.standardOutput = FileHandle.nullDevice
-            let errPipe = Pipe()
-            p.standardError = errPipe
-            var problem: String?
-            do {
-                try p.run()
-                // 先读完 stderr 再等，免得输出太多把管道塞满卡住
-                var errData = Data()
-                let reader = DispatchQueue(label: "pounce.exec.stderr")
-                reader.async { errData = errPipe.fileHandleForReading.readDataToEndOfFile() }
-                let deadline = Date().addingTimeInterval(10)
-                while p.isRunning && Date() < deadline { usleep(20_000) }
-                if p.isRunning {
-                    p.terminate()
-                    problem = "超过 10 秒没跑完，已停止"
-                } else {
-                    reader.sync {}
-                    if p.terminationStatus != 0 {
-                        let e = String(decoding: errData, as: UTF8.self).split(separator: "\n").prefix(3).joined(separator: "\n")
-                        problem = "出错（退出码 \(p.terminationStatus)）" + (e.isEmpty ? "" : "：" + e)
-                    }
-                }
-            } catch { problem = "启动失败：\(error.localizedDescription)" }
-            DispatchQueue.main.async {
-                if let problem { Features.shared.notify("「\(title)」" + problem) }
-                else { Features.shared.notify("「\(title)」已执行") }
-            }
-        }
+    /// > 命令的 ⌘↩ 和入口的 _do: exec：用登录 shell 在后台跑，不开终端，不等它，不通知。想看输出或错误就用 ↩ 在终端跑。
+    func runDetached(_ cmd: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = ["-lc", cmd]
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { NSLog("Pounce: 后台执行启动失败：%@", error.localizedDescription) }
     }
 
     /// alternate：⌥↩，用另一种方式（默认是新窗口时开新标签页，其他时候开新窗口）

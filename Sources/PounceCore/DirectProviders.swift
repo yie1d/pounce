@@ -46,13 +46,13 @@ public final class ShellProvider: Provider, @unchecked Sendable {
                 return [Item(id: "shell:dir", kind: .shell, title: "在 \(terminal) 打开 \(name)", subtitle: "接着打命令，就在这个文件夹里执行 · " + Paths.shorten(dir),
                              icon: .symbol("terminal"), payload: .shell(cd), score: Ranker.exactBase * 4)]
             }
-            return [Item(id: "shell:dir", kind: .shell, title: "在 \(name) 里执行 \(q.text)", subtitle: Paths.shorten(dir),
+            return [Item(id: "shell:dir", kind: .shell, title: "在 \(name) 里执行 \(q.text)", subtitle: "⌘↩ 后台执行 · " + Paths.shorten(dir),
                          icon: .symbol("terminal"), payload: .shell(cd + " && " + q.text), score: Ranker.exactBase * 4)]
         }
         if q.text.isEmpty {
             return [Item(id: "shell", kind: .message, title: "在 \(terminal) 里执行：接着打命令", icon: .symbol("terminal"))]
         }
-        return [Item(id: "shell", kind: .shell, title: q.text, subtitle: "在 \(terminal) 当前窗口开 tab 执行",
+        return [Item(id: "shell", kind: .shell, title: q.text, subtitle: "↩ 在 \(terminal) 执行 · ⌘↩ 后台执行",
                      icon: .symbol("terminal"), payload: .shell(q.text), score: Ranker.exactBase * 4)]
     }
 }

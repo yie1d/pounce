@@ -33,6 +33,7 @@ public enum Actions {
             case .entry: return item.path != nil ? "在访达显示" : nil
             case .clipboard: if case .file = item.icon { return "在访达显示" }; return nil   // 只有文件类用 .file 图标
             case .process: if case .process(_, _, let p) = item.payload, !p.isEmpty { return "在访达显示" }; return nil
+            case .shell: return "后台执行"
             default: return nil
             }
         case .iterm:
