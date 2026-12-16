@@ -172,7 +172,8 @@ final class FileIndexTests {
         eq(search(fp, c, "fd myapp/ main").first?.title, "main.py")
         #expect(!titles("fd myapp/ main").contains("flow.py"))
         eq(titles("fd myapp/src/ .py"), ["util.py"], "多段要对上上级")
-        eq(titles("fd work/myapp/"), ["main.py", "util.py", "app.rs", "a.py"], "只有范围：列文件，不列文件夹")
+        eq(search(fp, c, "fd work/myapp/").map(\.title), ["automation", "src", "main.py"], "只写文件夹：列这一层，文件夹在前")
+        eq(Set(search(fp, c, "fd myapp/").map(\.title)), ["myapp"], "对上好几个：列这几个文件夹")
         eq(titles("fd " + Paths.shorten(root) + "/wt/myapp/ .py"), ["other.py", "b.py"], "完整路径只搜这一个")
         eq(titles("fd " + Paths.shorten(root) + "/my dir/ .py"), ["x.py"], "路径里有空格")
         eq(titles("fd flow/ .py"), ["flow.py"], "没有完全一样的才退到名字里带")
@@ -212,6 +213,19 @@ final class FileIndexTests {
         eq(r.map(\.path), [root + "/home_dir/proj/app"], "proj/app 连写是固定路径：只要 proj 下面直接的那个 app")
         // 分开写的范围（proj/ app）照旧，仓库排前面
         eq(search(fp, c, "fd proj/ app").first?.path, root + "/home_dir/proj/app/app")
+    }
+
+    @Test func testHiddenSinks() {
+        mk("proj/.stash/notes.md"); mk("proj/notes.md"); mk("proj/.notes.md"); mk(".snap/proj/x.txt")
+        let c = config()
+        let fp = makeProvider(c)
+        let r = search(fp, c, "fd notes").map(\.path)
+        eq(r.first, root + "/proj/notes.md", "正常的排第一")
+        eq(Set(r.dropFirst()), [root + "/proj/.stash/notes.md", root + "/proj/.notes.md"], "隐藏的在后面")
+        eq(search(fp, c, "fd .notes").first?.path, root + "/proj/.notes.md", "打 . 开头时不往后排")
+        eq(search(fp, c, "fd .stash/ notes").first?.path, root + "/proj/.stash/notes.md", "范围是隐藏文件夹时不往后排")
+        eq(search(fp, c, "fd proj/").map(\.title), ["notes.md", ".stash", ".notes.md"], "列这一层：隐藏的在最后")
+        eq(fp.scopeCounts(["proj/"]), [1], "有正常的同名文件夹时不要隐藏的副本")
     }
 
     @Test func testFuzzyAfterSubstring() {

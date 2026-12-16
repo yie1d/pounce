@@ -213,19 +213,27 @@ public final class FilesProvider: Provider, @unchecked Sendable {
         var sorted: [(key: Int, id: UInt32, substr: Bool, extra: Int)] { items.sorted { $0.key > $1.key } }
     }
 
-    /// 预选用的加减分：仓库排在所有档位前面，隐藏的靠后
-    static func adjust(_ f: UInt8) -> Int {
+    /// 隐藏项（名字以 . 开头，或在 . 开头的文件夹里）排在所有正常结果后面：比任何档位和加分都大
+    static let hiddenSink = 1 << 40
+
+    /// 打的词以 . 开头、或范围里写了隐藏文件夹（.tmp/、~/.kiro/）时，隐藏项不往后排
+    static func wantsHidden(terms: [String], scopes: [String]) -> Bool {
+        terms.contains { $0.hasPrefix(".") } || scopes.contains { $0.hasPrefix(".") || $0.contains("/.") }
+    }
+
+    /// 预选用的加减分：仓库排在所有档位前面，隐藏的沉底
+    static func adjust(_ f: UInt8, hiddenOK: Bool = false) -> Int {
         var a = 0
         if f & FileFlag.repo != 0 { a += 4_000_000 }
-        if f & FileFlag.hidden != 0 { a -= hiddenPenalty }
+        if f & FileFlag.hidden != 0 { a -= hiddenOK ? hiddenPenalty : hiddenSink }
         return a
     }
 
     /// 细排的加减分：名字子串命中的仓库排在普通文件、文件夹前面（加一整层）
-    static func finalAdjust(_ f: UInt8, substr: Bool) -> Int {
+    static func finalAdjust(_ f: UInt8, substr: Bool, hiddenOK: Bool = false) -> Int {
         var a = 0
         if f & FileFlag.repo != 0 { a += substr ? Ranker.exactBase : repoBonus }
-        if f & FileFlag.hidden != 0 { a -= hiddenPenalty }
+        if f & FileFlag.hidden != 0 { a -= hiddenOK ? hiddenPenalty : hiddenSink }
         return a
     }
 
@@ -239,15 +247,22 @@ public final class FilesProvider: Provider, @unchecked Sendable {
 
     /// 几个范围词一个套一个：后面的词只认前面范围里的文件夹。返回能搜的条目和每个词命中几个文件夹（0 就停）
     /// direct[k] 为 true：第 k 个范围是固定路径，只认它直接下一层，文件夹名也不退到「名字里带」
-    static func resolveScopes(_ s: FileStore, _ scopes: [String], direct: [Bool] = []) -> (allow: [Bool], counts: [Int]) {
+    static func resolveScopes(_ s: FileStore, _ scopes: [String], direct: [Bool] = []) -> (allow: [Bool], counts: [Int], last: [UInt32]) {
         let n = s.count
         var allow = [Bool](repeating: true, count: n)
         var counts: [Int] = []
+        var last: [UInt32] = []
         for (k, sc) in scopes.enumerated() {
             let isDirect = k < direct.count && direct[k]
-            let dirs = scopeDirs(s, sc, exactOnly: isDirect).filter { allow[Int($0)] }
+            var dirs = scopeDirs(s, sc, exactOnly: isDirect).filter { allow[Int($0)] }
+            // 没写隐藏文件夹时，有正常的就不要隐藏的（~/.kiro 快照里的同名副本）
+            if !wantsHidden(terms: [], scopes: [sc]) {
+                let visible = dirs.filter { s.flags[Int($0)] & FileFlag.hidden == 0 }
+                if !visible.isEmpty { dirs = visible }
+            }
             counts.append(dirs.count)
-            if dirs.isEmpty { return ([], counts) }
+            if dirs.isEmpty { return ([], counts, []) }
+            last = dirs
             var isScope = [Bool](repeating: false, count: n)
             for d in dirs { isScope[Int(d)] = true }
             // parent[i] < i，从前往后一遍就能算出「在不在某个范围文件夹下面」
@@ -258,7 +273,7 @@ public final class FilesProvider: Provider, @unchecked Sendable {
             }
             for i in 0..<n where !under[i] { allow[i] = false }
         }
-        return (allow, counts)
+        return (allow, counts, last)
     }
 
     /// 范围词 -> 文件夹下标。
@@ -297,7 +312,7 @@ public final class FilesProvider: Provider, @unchecked Sendable {
     /// 在范围里搜。几个范围词都要满足；没有名字词时最近改过的排前面
     func scoped(_ s: FileStore, scopes: [String], direct: [Bool] = [], terms: [String], filter: FileTypeFilter, limit: Int, cancel: CancelToken) -> [Item] {
         let n = s.count
-        let (allow, counts) = Self.resolveScopes(s, scopes, direct: direct)
+        let (allow, counts, last) = Self.resolveScopes(s, scopes, direct: direct)
         if let k = counts.firstIndex(of: 0) {
             let sc = scopes[k]
             let name = sc.hasPrefix("/") || sc.hasPrefix("~") ? sc : String(sc.dropLast())
@@ -305,9 +320,18 @@ public final class FilesProvider: Provider, @unchecked Sendable {
             return [Item(id: "files:noscope", kind: .message, title: title, icon: .symbol("questionmark.folder"))]
         }
         if cancel.isCancelled { return [] }
+        let hiddenOK = Self.wantsHidden(terms: terms, scopes: scopes)
         if !terms.isEmpty {
             // 有范围时单个字也搜：范围已经把条目缩小了
-            return rank(s, terms: terms, filter: filter, limit: limit, cancel: cancel, allow: allow)
+            return rank(s, terms: terms, filter: filter, limit: limit, cancel: cancel, allow: allow, hiddenOK: hiddenOK)
+        }
+        // 只写了文件夹（照访达）：对上一个就列它下面这一层；对上好几个就列这几个文件夹，选一个 Tab 进去
+        if filter.isEmpty {
+            if last.count > 1 { return Self.ordered(s, last.map(Int.init), limit: limit) }
+            let dir = last[0]
+            var kids: [Int] = []
+            for i in 0..<n where s.parent[i] == dir && s.flags[i] & Self.skipMask == 0 { kids.append(i) }
+            return Self.ordered(s, kids, limit: limit)
         }
         // 只有范围（和类型）：最近改过的在前；没写类型时不列文件夹
         var top = TopK(limit)
@@ -327,7 +351,25 @@ public final class FilesProvider: Provider, @unchecked Sendable {
         }
     }
 
-    func rank(_ s: FileStore, terms: [String], filter: FileTypeFilter, limit: Int, cancel: CancelToken, allow: [Bool]? = nil) -> [Item] {
+    /// 照访达排：正常的在前、隐藏的在后；文件夹在前；再按名字
+    static func ordered(_ s: FileStore, _ ids: [Int], limit: Int) -> [Item] {
+        func isDir(_ i: Int) -> Bool { s.flags[i] & FileFlag.dir != 0 && s.flags[i] & FileFlag.package == 0 }
+        func hidden(_ i: Int) -> Bool { s.flags[i] & FileFlag.hidden != 0 }
+        let sorted = ids.sorted { a, b in
+            if hidden(a) != hidden(b) { return !hidden(a) }
+            if isDir(a) != isDir(b) { return isDir(a) }
+            return s.name(a).localizedStandardCompare(s.name(b)) == .orderedAscending
+        }
+        return sorted.prefix(limit).enumerated().map { k, i in
+            var it = item(s, i, path: s.path(i), name: s.name(i))
+            if it.kind == .repo, let b = GitHead.branch(repo: s.path(i)) { it.subtitle += " · ⎇ " + b; it.accessory = b }
+            it.score = Ranker.exactBase * 8 - k   // 保持这个顺序
+            return it
+        }
+    }
+
+    func rank(_ s: FileStore, terms: [String], filter: FileTypeFilter, limit: Int, cancel: CancelToken, allow: [Bool]? = nil, hiddenOK: Bool? = nil) -> [Item] {
+        let hiddenOK = hiddenOK ?? Self.wantsHidden(terms: terms, scopes: [])
         let needMask: UInt8 = (filter.wantDir && filter.exts.isEmpty && filter.longExts.isEmpty) ? FileFlag.dir : 0
         let needles = terms.map(Self.fold)
         var top = TopK(Self.topK)
@@ -343,7 +385,7 @@ public final class FilesProvider: Provider, @unchecked Sendable {
                 if !filter.isEmpty && !filter.pass(s, i) { continue }
                 passing += 1
                 let len = Int(s.nameOff[i + 1] - s.nameOff[i])
-                top.add(Int(tiers[k]) * 1_000_000 + Self.adjust(s.flags[i]) - len * 4, id, true,
+                top.add(Int(tiers[k]) * 1_000_000 + Self.adjust(s.flags[i], hiddenOK: hiddenOK) - len * 4, id, true,
                         extra: tiers[k] >= 1 ? Self.wordBonus : 0)
                 if passing <= 50 { nameHitIds.insert(id) }
             }
@@ -355,7 +397,7 @@ public final class FilesProvider: Provider, @unchecked Sendable {
                     if let allow, !allow[i] { continue }
                     if !filter.isEmpty && !filter.pass(s, i) { continue }
                     let len = Int(s.nameOff[i + 1] - s.nameOff[i])
-                    fuzzy.add(Self.adjust(s.flags[i]) - len * 4, id, false)
+                    fuzzy.add(Self.adjust(s.flags[i], hiddenOK: hiddenOK) - len * 4, id, false)
                 }
                 for x in fuzzy.items { top.items.append(x) }
             }
@@ -400,7 +442,7 @@ public final class FilesProvider: Provider, @unchecked Sendable {
                     }
                     guard ok else { continue }
                     let len = Int(s.nameOff[i + 1] - s.nameOff[i])
-                    top.add(hits * 10_000_000 + key + Self.adjust(s.flags[i]) - len * 4, id, true,
+                    top.add(hits * 10_000_000 + key + Self.adjust(s.flags[i], hiddenOK: hiddenOK) - len * 4, id, true,
                             extra: hits * Self.nameHitLayer + words * Self.wordBonus)
                 }
                 if cancel.isCancelled { return [] }
@@ -417,7 +459,7 @@ public final class FilesProvider: Provider, @unchecked Sendable {
             let cand = Candidate(names: [name], path: terms.count > 1 ? Paths.shorten(path) : nil, pinyin: false)
             guard let r = Ranker.score(terms, cand) else { continue }
             var it = Self.item(s, i, path: path, name: name)
-            it.score = r.score + (c.substr ? Self.substrBonus : 0) + Self.finalAdjust(s.flags[i], substr: c.substr)
+            it.score = r.score + (c.substr ? Self.substrBonus : 0) + Self.finalAdjust(s.flags[i], substr: c.substr, hiddenOK: hiddenOK)
             it.score += c.extra
             it.highlights = r.highlights
             out.append(it)

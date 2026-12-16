@@ -97,9 +97,12 @@ swift test                    # 跑测试
 | `fd report` | 名字里带 report |
 | `fd report .pdf` | 点开头是扩展名：只要 pdf |
 | `fd report :img` | 冒号开头是类型组：`:dir` 文件夹、`:img` 图片、`:video`、`:audio`、`:doc`、`:code`、`:zip`，写在哪个位置都行 |
+| `fd myapp/` | 只写文件夹：像访达一样列出它下面这一层；对上好几个同名文件夹时列出这几个 |
 | `fd myapp/ .py` | 在叫 myapp 的文件夹里（往下所有层）搜 py |
 | `fd myapp/src/main` | 固定路径：只在 `myapp/src` 这一层找名字带 main 的 |
 | `fd ~/code/myapp/ .py` | 完整路径，只搜这一个文件夹 |
+
+名字以 `.` 开头、或在 `.` 开头的文件夹里的，排在正常结果后面；打的词以 `.` 开头（`fd .env`）或范围是隐藏文件夹（`fd .tmp/ x`）时不往后排。
 
 打 `:` 会列出全部类型组，打 `.` 会列出最近用过的扩展名，`Tab` 或 `↩` 补进去。直接打路径时也能用，比如 `~/code/ :dir`。
 
