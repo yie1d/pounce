@@ -5,14 +5,17 @@ import CoreText
 /// 截图上的一个标注。坐标是这块屏幕里的点（左下角原点，和 NSView 一样）。
 public struct Annotation: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
-        case rect, arrow, pen, highlight, mosaic, text, number
+        case rect, arrow, pen, mosaic, text
+
+        /// 画笔和马赛克是一笔一笔涂上去的：点不中、拖不动，只能撤销（照钉钉）
+        public var isStroke: Bool { self == .pen || self == .mosaic }
     }
 
     public var kind: Kind
-    /// rect / arrow / mosaic：起点和终点；pen / highlight：所有点；text / number：第一个点是位置
+    /// rect / arrow：起点和终点；pen / mosaic：一笔经过的所有点；text：第一个点是位置
     public var points: [CGPoint]
     public var color: RGBA
-    /// 线宽（点）。text 用作字号，number 用作圆的半径
+    /// 线宽（点）。text 用作字号，mosaic 用作涂抹的宽度
     public var size: CGFloat
     public var text: String
 
@@ -34,13 +37,30 @@ public struct Annotation: Equatable, Sendable {
             let s = Self.textSize(text, fontSize: size)
             let p = points.first ?? .zero
             return CGRect(x: p.x, y: p.y, width: s.width, height: s.height).insetBy(dx: -4, dy: -4)
-        case .number:
-            let p = points.first ?? .zero
-            return CGRect(x: p.x - size, y: p.y - size, width: size * 2, height: size * 2).insetBy(dx: -2, dy: -2)
         default:
             let xs = points.map(\.x), ys = points.map(\.y)
             guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return .null }
             return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).insetBy(dx: -max(size, 6), dy: -max(size, 6))
+        }
+    }
+
+    /// 点在不在这个标注的「线」上（画图工具时用：方框只认边、箭头只认那条线，框里面照样能画新的）。
+    /// 画笔、马赛克永远点不中；文字认整块字
+    public func hit(_ p: CGPoint, tolerance t: CGFloat) -> Bool {
+        let reach = t + size / 2
+        switch kind {
+        case .pen, .mosaic: return false
+        case .text: return bounds.contains(p)
+        case .rect:
+            let outer = box.insetBy(dx: -reach, dy: -reach)
+            let inner = box.insetBy(dx: reach, dy: reach)
+            return outer.contains(p) && (inner.isNull || inner.isEmpty || !inner.contains(p))
+        case .arrow:
+            guard let a = points.first, let b = points.last else { return false }
+            let dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy
+            let u = len2 == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+            let head = max(12, size * 4.5) * 0.45        // 箭头头部比线粗
+            return hypot(p.x - (a.x + u * dx), p.y - (a.y + u * dy)) <= reach + (u > 0.8 ? head : 0)
         }
     }
 
@@ -54,8 +74,8 @@ public struct Annotation: Equatable, Sendable {
     public var isEmpty: Bool {
         switch kind {
         case .text: return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .number: return false
-        case .pen, .highlight: return points.count < 2
+        case .pen: return points.count < 2
+        case .mosaic: return points.isEmpty
         default: return box.width < 3 && box.height < 3
         }
     }
@@ -104,26 +124,16 @@ public enum ScreenshotRenderer {
         case .arrow:
             guard let p0 = a.points.first, let p1 = a.points.last else { return }
             drawArrow(from: p0, to: p1, width: a.size, color: a.color.cg, in: ctx)
-        case .pen, .highlight:
+        case .pen:
             guard a.points.count > 1 else { return }
-            var c = a.color
-            if a.kind == .highlight { c.a = 0.4; ctx.setBlendMode(.multiply) }
-            ctx.setStrokeColor(c.cg)
-            ctx.setLineWidth(a.kind == .highlight ? a.size * 4 : a.size)
+            ctx.setStrokeColor(a.color.cg)
+            ctx.setLineWidth(a.size)
             ctx.addLines(between: a.points)
             ctx.strokePath()
         case .mosaic:
-            drawMosaic(a.box, in: ctx, base: base, screenSize: screenSize)
+            drawMosaicStroke(a.points, width: a.size, in: ctx, base: base, screenSize: screenSize)
         case .text:
             drawText(a.text, at: a.points.first ?? .zero, size: a.size, color: a.color.cg, in: ctx)
-        case .number:
-            let p = a.points.first ?? .zero
-            let r = a.size
-            ctx.setFillColor(a.color.cg)
-            ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
-            let fg = (a.color == .white || a.color == .yellow) ? RGBA.black.cg : RGBA.white.cg
-            let s = Annotation.textSize(a.text, fontSize: r * 1.1)
-            drawText(a.text, at: CGPoint(x: p.x - s.width / 2, y: p.y - r * 1.1 * 0.62), size: r * 1.1, color: fg, in: ctx)
         }
     }
 
@@ -158,6 +168,32 @@ public enum ScreenshotRenderer {
             ctx.textPosition = CGPoint(x: p.x, y: y)
             CTLineDraw(line, ctx)
         }
+    }
+
+    /// 涂抹的马赛克：沿着这一笔（圆头、width 宽）只露出打了马赛克的原图
+    static func drawMosaicStroke(_ pts: [CGPoint], width: CGFloat, in ctx: CGContext, base: CGImage, screenSize: CGSize) {
+        guard let first = pts.first, width > 0 else { return }
+        let area: CGPath
+        if pts.count == 1 {
+            area = CGPath(ellipseIn: CGRect(x: first.x - width / 2, y: first.y - width / 2, width: width, height: width), transform: nil)
+        } else {
+            let line = CGMutablePath()
+            line.addLines(between: pts)
+            area = line.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+        }
+        let full = CGRect(origin: .zero, size: screenSize)
+        let box = area.boundingBoxOfPath.intersection(full)
+        guard !box.isNull, box.width > 0, box.height > 0 else { return }
+        // 方块对齐到整幅图的网格上，相邻几笔拼起来不会错位
+        let block: CGFloat = 10
+        let x0 = (box.minX / block).rounded(.down) * block, y0 = (box.minY / block).rounded(.down) * block
+        let aligned = CGRect(x: x0, y: y0, width: ((box.maxX - x0) / block).rounded(.up) * block,
+                             height: ((box.maxY - y0) / block).rounded(.up) * block).intersection(full)
+        ctx.saveGState()
+        ctx.addPath(area)
+        ctx.clip()
+        drawMosaic(aligned, in: ctx, base: base, screenSize: screenSize)
+        ctx.restoreGState()
     }
 
     /// 马赛克：从原图里取这块，缩小再放大（不插值）

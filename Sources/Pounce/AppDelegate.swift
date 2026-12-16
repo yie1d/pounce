@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var configWatcher: DispatchSourceFileSystemObject?
     var configMTime: Date?
+    private var panelItem, clipboardItem, screenshotItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         EditKeys.installMainMenu()
@@ -49,9 +50,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if c.isEnabled("screenshot") {
             if !hk.register(c.screenshotHotkey, { Features.shared.screenshot.start() }) { failed.append(c.screenshotHotkey) }
         }
+        showHotkeysInMenu()
         if !failed.isEmpty {
             Features.shared.notify("这些热键被别的程序占了：\(failed.joined(separator: "、"))。在设置里换一个，或者先关掉占用它的程序（比如 Alfred、CVAssistant）。")
         }
+    }
+
+    /// 菜单里显示热键（只是显示，真正起作用的是全局热键）；没开的功能不显示
+    private func showHotkeysInMenu() {
+        let c = engine.config
+        func set(_ it: NSMenuItem?, _ combo: String?) {
+            guard let it else { return }
+            it.keyEquivalent = ""
+            it.keyEquivalentModifierMask = []
+            guard let combo, let parts = Optional(combo.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }),
+                  let key = parts.last else { return }
+            var mask: NSEvent.ModifierFlags = []
+            for m in parts.dropLast() {
+                switch m {
+                case "cmd", "command", "⌘": mask.insert(.command)
+                case "shift", "⇧": mask.insert(.shift)
+                case "alt", "opt", "option", "⌥": mask.insert(.option)
+                case "ctrl", "control", "⌃": mask.insert(.control)
+                default: return
+                }
+            }
+            let special: [String: String] = ["space": " ", "return": "\r", "enter": "\r", "tab": "\t", "escape": "\u{1b}", "esc": "\u{1b}"]
+            it.keyEquivalent = special[key] ?? (key.count == 1 ? key : "")
+            it.keyEquivalentModifierMask = mask
+        }
+        set(panelItem, c.hotkey)
+        set(clipboardItem, c.isEnabled("clipboard") ? c.clipboardHotkey : nil)
+        set(screenshotItem, c.isEnabled("screenshot") ? c.screenshotHotkey : nil)
     }
 
     func buildStatusItem() {
@@ -65,14 +95,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             b.image?.isTemplate = true
         }
         let m = NSMenu()
-        m.addItem(withTitle: "打开 Pounce", action: #selector(openPanel), keyEquivalent: "").target = self
-        m.addItem(withTitle: "打开剪贴板", action: #selector(openClipboard), keyEquivalent: "").target = self
-        m.addItem(withTitle: "截图", action: #selector(takeScreenshot), keyEquivalent: "").target = self
+        panelItem = m.addItem(withTitle: "打开 Pounce", action: #selector(openPanel), keyEquivalent: "")
+        clipboardItem = m.addItem(withTitle: "打开剪贴板", action: #selector(openClipboard), keyEquivalent: "")
+        screenshotItem = m.addItem(withTitle: "截图", action: #selector(takeScreenshot), keyEquivalent: "")
+        for it in [panelItem, clipboardItem, screenshotItem] { it?.target = self }
         m.addItem(.separator())
         m.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
         m.addItem(withTitle: "重建文件索引", action: #selector(reindex), keyEquivalent: "").target = self
-        let pause = m.addItem(withTitle: Features.shared.clipboard.isPaused ? "恢复剪贴板记录" : "暂停剪贴板记录", action: #selector(togglePause(_:)), keyEquivalent: "")
-        pause.target = self
         m.addItem(.separator())
         m.addItem(withTitle: "退出 Pounce", action: #selector(quit), keyEquivalent: "q").target = self
         statusItem.menu = m
@@ -86,10 +115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func openSettings() { Features.shared.settings.show() }
     @objc func reindex() { Features.shared.files.reindex() }
-    @objc func togglePause(_ sender: NSMenuItem) {
-        let paused = Features.shared.clipboard.togglePause()
-        sender.title = paused ? "恢复剪贴板记录" : "暂停剪贴板记录"
-    }
     @objc func quit() { NSApp.terminate(nil) }
 
     /// 配置文件改了就重新读（每 2 秒看一次修改时间，简单可靠）

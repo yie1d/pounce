@@ -352,13 +352,16 @@ struct ScreenshotPage: View {
             Section {
                 Toggle("启用", isOn: model.enabled("screenshot"))
                 LabeledContent("截图") { HotKeyField(value: model.config.screenshotHotkey) { s in model.update { $0.screenshotHotkey = s } } }
-                LabeledContent("保存到") {
-                    CommitField(title: "", value: model.config.screenshotSaveDir, prompt: "~/Desktop", width: 260) { s in
-                        model.update { $0.screenshotSaveDir = s.isEmpty ? "~/Desktop" : s }
+                LabeledContent("默认保存到") {
+                    HStack(spacing: 8) {
+                        Text(model.config.screenshotSaveDir).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Button("选择…") {
+                            if let d = SettingsUI.chooseFolder(startingAt: model.config.screenshotSaveDir) { model.update { $0.screenshotSaveDir = d } }
+                        }
                     }
                 }
             } footer: {
-                Text("按热键后：拖一块，或单击框住鼠标下的窗口。↩ 复制，⌘S 保存，Esc 放弃，右键重新框。工具栏里能标注、识字、翻译、钉在屏幕上。要「屏幕录制」权限，见 通用 → 权限。")
+                Text("按热键后：拖一块，或单击框住鼠标下的窗口。框完自动复制，原地出预览卡片，能编辑、保存、识字、翻译、钉在屏幕上。保存时弹出选位置的窗口，从这里的文件夹开始。要「屏幕录制」权限，见 通用 → 权限。")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

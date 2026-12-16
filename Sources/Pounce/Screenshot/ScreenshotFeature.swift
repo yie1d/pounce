@@ -1,13 +1,16 @@
 import AppKit
 import ScreenCaptureKit
+import UniformTypeIdentifiers
 import PounceCore
 
-/// 截图（⌘⇧A）：冻屏 -> 框选 -> 原地标注 -> 复制 / 保存 / 钉住 / 识字 / 翻译。
+/// 截图（⌘⇧A）：冻屏 -> 框选 -> 复制并原地出预览卡片 -> 编辑 / 保存 / 识字 / 翻译 / 钉住。交互照 Shottr 的 Preview 模式。
 /// 先把每块屏幕截一张整图冻住，再在上面框选（照 capcap、TRex），框出来的就是按下热键那一刻的画面。
 @MainActor
 final class ScreenshotFeature {
     private var session: CaptureSession?
     private var pins: [PinWindow] = []
+    private var editor: EditorController?
+    private var preview: PreviewWindow?
     private var starting = false
 
     var config: Config { Features.shared.engine?.config ?? Config() }
@@ -39,6 +42,26 @@ final class ScreenshotFeature {
 
     func sessionEnded() { session = nil }
 
+    /// 框完：先复制（和 Shottr 的「截完自动复制」一样），再出预览卡片；上一张的卡片换掉
+    func captured(image: CGImage, scale: CGFloat, frame: CGRect) {
+        copy(image)
+        preview?.close()
+        let p = PreviewWindow(image: image, scale: scale, frame: frame) { [weak self] w in
+            if self?.preview === w { self?.preview = nil }
+        }
+        preview = p
+        p.show()
+    }
+
+    // MARK: 编辑窗口（只有一个；新截图替换旧的）
+
+    func openEditor(image: CGImage, scale: CGFloat, frame: CGRect) {
+        editor?.window.orderOut(nil)
+        let e = EditorController(image: image, scale: scale, frame: frame, feature: self)
+        editor = e
+        e.show()
+    }
+
     // MARK: 出图以后
 
     func copy(_ image: CGImage) {
@@ -49,19 +72,32 @@ final class ScreenshotFeature {
         Toast.show("已复制截图")
     }
 
-    func save(_ image: CGImage) {
+    /// 保存：弹出选位置的窗口，从设置里的默认文件夹开始。
+    /// window 有就挂在它上面（编辑窗口），没有就单独弹（预览卡片、钉图）；saved 只在真的存好以后调
+    func save(_ image: CGImage, in window: NSWindow? = nil, saved: (() -> Void)? = nil) {
         let dir = Paths.expand(config.screenshotSaveDir)
         Paths.ensure(dir)
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let url = URL(fileURLWithPath: dir).appendingPathComponent("Pounce \(f.string(from: Date())).png")
-        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
-        do {
-            try data.write(to: url)
-            Toast.show("已保存到 " + Paths.shorten(dir))
-        } catch {
-            Toast.show("保存失败：\(error.localizedDescription)")
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "Pounce \(f.string(from: Date())).png"
+        panel.directoryURL = URL(fileURLWithPath: dir)
+        panel.level = .floating + 1                 // 盖过预览卡片和钉图
+        let done: (NSApplication.ModalResponse) -> Void = { r in
+            guard r == .OK, let url = panel.url else { return }
+            guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+            do {
+                try data.write(to: url)
+                Toast.show("已保存到 " + Paths.shorten(url.deletingLastPathComponent().path))
+                saved?()
+            } catch {
+                Toast.show("保存失败：\(error.localizedDescription)")
+            }
         }
+        NSApp.activate(ignoringOtherApps: true)
+        if let w = window { panel.beginSheetModal(for: w, completionHandler: done) } else { panel.begin(completionHandler: done) }
     }
 
     /// frame：图在屏幕上原来的位置（全局点坐标）

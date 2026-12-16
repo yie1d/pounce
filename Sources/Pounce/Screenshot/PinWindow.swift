@@ -2,6 +2,7 @@ import AppKit
 import Carbon
 
 /// 钉在屏幕上的截图：一直在最上面。拖动移动，滚轮 / 双指捏缩放，双击或 Esc 关掉，⌘C 复制，右键菜单。
+/// 鼠标停在上面时右上角有铅笔，点了回到编辑窗口（照 Shottr）。
 @MainActor
 final class PinWindow: NSObject {
     let image: CGImage
@@ -48,6 +49,13 @@ final class PinWindow: NSObject {
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
     }
 
+    /// 回到编辑窗口接着改（钉图关掉）
+    func edit() {
+        let scale = CGFloat(image.width) / max(baseSize.width, 1)
+        Features.shared.screenshot.openEditor(image: image, scale: scale, frame: NSRect(origin: panel.frame.origin, size: baseSize))
+        close()
+    }
+
     func copyImage() {
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -57,6 +65,7 @@ final class PinWindow: NSObject {
 
     func menu() -> NSMenu {
         let m = NSMenu()
+        m.addItem(item("编辑", #selector(menuEdit)))
         m.addItem(item("复制", #selector(menuCopy)))
         m.addItem(item("保存", #selector(menuSave)))
         let op = NSMenuItem(title: "透明度", action: nil, keyEquivalent: "")
@@ -81,6 +90,7 @@ final class PinWindow: NSObject {
         return it
     }
 
+    @objc func menuEdit() { edit() }
     @objc func menuCopy() { copyImage() }
     @objc func menuSave() { Features.shared.screenshot.save(image) }
     @objc func menuOpacity(_ it: NSMenuItem) { panel.alphaValue = CGFloat(it.tag) / 100 }
@@ -116,13 +126,44 @@ final class PinView: NSView {
     let image: CGImage
     weak var owner: PinWindow?
 
+    private let pencil: NSButton
+
     init(image: CGImage) {
         self.image = image
+        let img = NSImage(systemSymbolName: "pencil", accessibilityDescription: "编辑")?.withSymbolConfiguration(.init(pointSize: 13, weight: .semibold))
+        pencil = NSButton(image: img ?? NSImage(), target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.borderWidth = 1
         layer?.borderColor = NSColor.white.withAlphaComponent(0.6).cgColor
+        pencil.isBordered = false
+        pencil.toolTip = "编辑"
+        pencil.contentTintColor = .white
+        pencil.wantsLayer = true
+        pencil.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.6).cgColor
+        pencil.layer?.cornerRadius = 12
+        pencil.isHidden = true
+        pencil.target = self
+        pencil.action = #selector(editTapped)
+        pencil.autoresizingMask = [.minXMargin, .minYMargin]
+        addSubview(pencil)
     }
+
+    override func layout() {
+        super.layout()
+        pencil.frame = NSRect(x: bounds.maxX - 30, y: bounds.maxY - 30, width: 24, height: 24)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with e: NSEvent) { pencil.isHidden = bounds.width < 60 || bounds.height < 40 }
+    override func mouseExited(with e: NSEvent) { pencil.isHidden = true }
+
+    @objc private func editTapped() { MainActor.assumeIsolated { owner?.edit() } }
     required init?(coder: NSCoder) { fatalError("不用 storyboard") }
 
     override var mouseDownCanMoveWindow: Bool { true }

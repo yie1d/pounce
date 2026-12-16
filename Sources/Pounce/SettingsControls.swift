@@ -198,12 +198,13 @@ final class RecorderButton: NSButton {
 
 enum SettingsUI {
     /// 选文件夹，返回 ~ 缩写过的路径
-    @MainActor static func chooseFolder() -> String? {
+    @MainActor static func chooseFolder(startingAt start: String? = nil) -> String? {
         let p = NSOpenPanel()
         p.canChooseDirectories = true
         p.canChooseFiles = false
+        p.canCreateDirectories = true
         p.allowsMultipleSelection = false
-        p.directoryURL = URL(fileURLWithPath: Paths.home)
+        p.directoryURL = URL(fileURLWithPath: start.map(Paths.expand) ?? Paths.home)
         guard p.runModal() == .OK, let u = p.url else { return nil }
         return Paths.shorten(u.path)
     }
