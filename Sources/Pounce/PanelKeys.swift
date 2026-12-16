@@ -46,7 +46,7 @@ extension PanelController {
             if actionTarget != nil { exitActions(restore: true) } else { openActions() }
             return true
         case (kVK_ANSI_C, [.command]):
-            if hasSelection { editor?.copy(nil); return true }   // 输入框里选了字：复制那几个字
+            if hasSelection { return EditKeys.handle(e, in: panel) }   // 输入框里选了字：复制那几个字
             onItem(.copy); return true
         case (kVK_ANSI_C, [.command, .option]):
             onItem(.copyName); return true
@@ -76,11 +76,9 @@ extension PanelController {
             else if !undoNav() { runner.undo() }
             return true
         case (kVK_ANSI_Z, [.command, .shift]):
-            editor?.undoManager?.redo(); return true
-        // 菜单栏 app 没有主菜单，输入框的编辑快捷键要自己接（照剪贴板窗口）
-        case (kVK_ANSI_A, [.command]): editor?.selectAll(nil); return true
-        case (kVK_ANSI_V, [.command]): editor?.paste(nil); return true
-        case (kVK_ANSI_X, [.command]): editor?.cut(nil); return true
+            return EditKeys.handle(e, in: panel)
+        case (kVK_ANSI_A, [.command]), (kVK_ANSI_V, [.command]), (kVK_ANSI_X, [.command]):
+            return EditKeys.handle(e, in: panel)
         case (kVK_ANSI_A, [.command, .option]):
             if actionTarget != nil { backToTarget() }
             if let it = selectedItem { runner.setAlias(it) }; return true

@@ -27,6 +27,8 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
     var speakButton: NSButton!
 
     var pinned = false
+    var heldForClipboard = false            // ⌘⇧V 开着剪贴板窗口时不收起
+    var savedSourceRange: NSRange?
     /// 这次运行里用户拖到过的位置（左上角）。⌘⇧F 用它，没拖过就放鼠标旁边
     var draggedTopLeft: NSPoint?
     var programmaticMove = false
@@ -49,9 +51,14 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
                 self.draggedTopLeft = NSPoint(x: self.panel.frame.minX, y: self.panel.frame.maxY)
             }
         }
-        panel.onResignKey = { [weak self] in
-            guard let self, !self.pinned else { return }
-            self.hide()
+        // 焦点去了 Pounce 自己的窗口（主面板、剪贴板窗口、设置）时留着；点到别的 app（Pounce 没有键盘焦点了）才收起
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.panel.isVisible, !self.pinned, !self.heldForClipboard else { return }
+                    if NSApp.keyWindow == nil { self.hide() }
+                }
+            }
         }
         if let r = feature.history.latest { show(r) } else { render(status: nil) }
     }
@@ -360,11 +367,11 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
             replaceSelection()
             return true
         case kVK_ANSI_C where mods == .command:
-            if let tv, tv.selectedRange().length > 0 { return false }   // 选中了字就照常复制选中的
+            if let tv, tv.selectedRange().length > 0 { return EditKeys.handle(e, in: panel) }   // 选中了字就复制选中的
             copyResult()
             return true
         default:
-            return false
+            return EditKeys.handle(e, in: panel)
         }
     }
 
@@ -467,5 +474,41 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
     static func preview(_ s: String) -> String {
         let one = s.split(whereSeparator: \.isNewline).joined(separator: " ")
         return one.count > 28 ? String(one.prefix(28)) + "…" : one
+    }
+}
+
+extension TranslatorWindow: ClipboardTarget {
+    var canReceiveClipboard: Bool { panel.isVisible }
+
+    func holdForClipboard() {
+        savedSourceRange = panel.firstResponder === sourceBox.textView ? sourceBox.textView.selectedRange() : nil
+        heldForClipboard = true
+    }
+
+    func releaseFromClipboard(refocus: Bool) {
+        guard heldForClipboard else { return }
+        heldForClipboard = false
+        guard panel.isVisible else { return }
+        if refocus {
+            panel.makeKeyAndOrderFront(nil)
+            if !sourceSection.isHidden { panel.makeFirstResponder(sourceBox.textView) }
+        } else if NSApp.keyWindow == nil, !pinned {
+            hide()
+        }
+    }
+
+    /// 填进原文框的光标处（选中了字就替换）；原文框没展开就先展开
+    func insertFromClipboard(_ text: String) {
+        if sourceSection.isHidden { setSections(visible: true) }
+        let tv = sourceBox.textView
+        let len = (tv.string as NSString).length
+        var r = savedSourceRange ?? NSRange(location: len, length: 0)
+        if r.location > len { r = NSRange(location: len, length: 0) }
+        if NSMaxRange(r) > len { r.length = len - r.location }
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(tv)
+        tv.insertText(text, replacementRange: r)
+        savedSourceRange = nil
+        relayout()
     }
 }

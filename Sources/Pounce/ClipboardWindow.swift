@@ -60,7 +60,7 @@ final class ClipboardWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, 
         guard panel.isVisible else { return }
         panel.orderOut(nil)
         removeKeyMonitor()
-        Features.shared.panel?.releaseFromClipboard(refocus: refocus)
+        feature.releaseTarget(refocus: refocus)
     }
 
     func windowDidResignKey(_ n: Notification) {
@@ -360,23 +360,22 @@ final class ClipboardWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, 
         case (kVK_UpArrow, [.command]): select(0); return true
         case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []): pasteSelected(); return true
         case (kVK_ANSI_C, [.command]):
-            if hasSelection { editor?.copy(nil); return true }   // 搜索框里选了字：复制那几个字
+            if hasSelection { return EditKeys.handle(e, in: panel) }   // 搜索框里选了字：复制那几个字
             copySelected(); return true
         case (kVK_Delete, [.command]):
             if selectedItem != nil { deleteSelected(); return true }
             return false                                         // 没有选中的：交给搜索框（删到行首）
         case (kVK_ANSI_Z, [.command]):
             if feature.canUndoDelete { undoDelete(); return true }
-            editor?.undoManager?.undo(); return true
+            return EditKeys.handle(e, in: panel)
+        case (kVK_ANSI_Z, [.command, .shift]): return EditKeys.handle(e, in: panel)
         case (kVK_ANSI_Y, [.command]): previewSelected(); return true
         case (kVK_Escape, _):
             if !searchField.stringValue.isEmpty { searchField.stringValue = ""; reload(keepSelection: false); return true }
             hide(); return true
         case (kVK_Tab, _): return true                           // 不切焦点
-        // 没有主菜单的 accessory app 里，输入框的编辑快捷键要自己接（照 CVAssistant handleSearchEditingShortcut）
-        case (kVK_ANSI_A, [.command]): editor?.selectAll(nil); return true
-        case (kVK_ANSI_V, [.command]): editor?.paste(nil); return true
-        case (kVK_ANSI_X, [.command]): editor?.cut(nil); return true
+        case (kVK_ANSI_A, [.command]), (kVK_ANSI_V, [.command]), (kVK_ANSI_X, [.command]):
+            return EditKeys.handle(e, in: panel)
         default: return false
         }
     }

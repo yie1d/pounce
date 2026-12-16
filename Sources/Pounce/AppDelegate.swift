@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var configMTime: Date?
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        EditKeys.installMainMenu()
         Paths.ensure(Paths.dataDir)
         Paths.ensure(Paths.configDir)
         let (config, err) = Config.load()

@@ -55,13 +55,28 @@ final class ClipboardFeature {
         if window?.isVisible == true { window?.hide() } else { showWindow() }
     }
 
-    /// 主面板开着：剪贴板窗口里 ↩ 填进主面板的输入框，不粘贴到前台 app
-    var fillsPanel: Bool { Features.shared.panel?.heldForClipboard == true && Features.shared.panel?.isVisible == true }
+    /// 打开剪贴板窗口时开着的 Pounce 输入窗口：↩ 填进它，不粘贴到前台 app
+    private weak var target: ClipboardTarget?
+
+    /// 挑填到哪：正在用的（键盘焦点在它上面）优先，其次开着的主面板，再次开着的翻译小窗
+    private func pickTarget() -> ClipboardTarget? {
+        let candidates: [ClipboardTarget] = [Features.shared.panel, Features.shared.translate.windowIfOpen].compactMap { $0 }
+        let open = candidates.filter(\.canReceiveClipboard)
+        if let key = NSApp.keyWindow, let t = open.first(where: { ($0 as? PanelController)?.panel === key || ($0 as? TranslatorWindow)?.panel === key }) { return t }
+        return open.first
+    }
+
+    func releaseTarget(refocus: Bool) {
+        let t = target
+        target = nil
+        t?.releaseFromClipboard(refocus: refocus)
+    }
 
     func showWindow() {
         let w = window ?? ClipboardWindow(feature: self)
         window = w
-        if let p = Features.shared.panel, p.isVisible { p.holdForClipboard() }
+        target = pickTarget()
+        target?.holdForClipboard()
         captureNow()
         w.show()
     }
@@ -82,16 +97,16 @@ final class ClipboardFeature {
     /// hide：在发 ⌘V 前收起 Pounce 的窗口（不抢焦点的面板，收起后前台还是原来的 app）。
     func paste(_ c: ClipItem, hide: () -> Void) -> String? {
         guard let store else { return "剪贴板库没打开" }
-        if fillsPanel, let panel = Features.shared.panel {
+        if let t = target {
             let text: String
             switch c.type {
             case .text, .url: text = c.fullText
             case .file: text = c.paths.map { Paths.shorten($0) }.joined(separator: " ")
-            case .image: return "图片填不进搜索框"
+            case .image: return "图片填不进输入框"
             }
             store.promote(id: c.id)
-            hide()                       // 关窗口时焦点回到主面板
-            panel.insertFromClipboard(text)
+            hide()                       // 关窗口时焦点回到那个窗口
+            t.insertFromClipboard(text)
             return nil
         }
         switch c.type {
@@ -365,6 +380,10 @@ final class ClipPreview: NSObject, NSWindowDelegate {
         override var canBecomeKey: Bool { true }
         override func cancelOperation(_ sender: Any?) { close() }
         override func keyDown(with e: NSEvent) { if !(onKey?(e) ?? false) { super.keyDown(with: e) } }
+        override func sendEvent(_ e: NSEvent) {
+            if e.type == .keyDown, EditKeys.handle(e, in: self) { return }   // 全文里 ⌘A ⌘C
+            super.sendEvent(e)
+        }
     }
 
     var isVisible: Bool { window?.isVisible ?? false }

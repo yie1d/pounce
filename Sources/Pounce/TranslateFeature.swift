@@ -41,6 +41,9 @@ final class TranslateFeature {
 
     func showWindow() { win.showLast() }
 
+    /// 开着的翻译小窗（没建过或没开着返回 nil）
+    var windowIfOpen: TranslatorWindow? { window?.panel.isVisible == true ? window : nil }
+
     func translate(text: String) { win.translate(text) }
 
     /// 设置页的「测试连接」：用当前配置发一条很短的请求。成功回调 nil，失败回调错误说明。

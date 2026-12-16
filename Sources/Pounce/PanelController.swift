@@ -461,6 +461,8 @@ final class PanelController: NSObject {
 
     // MARK: 剪贴板窗口填进输入框
 
+    var canReceiveClipboard: Bool { isVisible }
+
     /// ⌘⇧V 打开剪贴板窗口前：记住光标，主面板留着
     func holdForClipboard() {
         savedFieldRange = (field.currentEditor() as? NSTextView)?.selectedRange()
@@ -610,3 +612,5 @@ extension PanelController: NSTableViewDataSource, NSTableViewDelegate {
         }
     }
 }
+
+extension PanelController: ClipboardTarget {}

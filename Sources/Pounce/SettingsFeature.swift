@@ -7,7 +7,6 @@ import PounceCore
 final class SettingsFeature: NSObject, NSWindowDelegate {
     let model = SettingsModel()
     private(set) var window: NSWindow?
-    private var savedMenu: NSMenu?
     private var clickMonitor: Any?
 
     func show() {
@@ -16,8 +15,6 @@ final class SettingsFeature: NSObject, NSWindowDelegate {
         window = w
         // 有窗口时临时显示 Dock 图标，才能正常切到前台、出现在 ⌘Tab 里
         NSApp.setActivationPolicy(.regular)
-        // 菜单栏 app 没有主菜单，文本框里 ⌘C/⌘V 不起作用；开窗期间临时给一个
-        if NSApp.mainMenu !== Self.editMenu { savedMenu = NSApp.mainMenu; NSApp.mainMenu = Self.editMenu }
         installClickMonitor()
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -72,31 +69,8 @@ final class SettingsFeature: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         PendingEdits.flush()
         if let m = clickMonitor { NSEvent.removeMonitor(m); clickMonitor = nil }
-        NSApp.mainMenu = savedMenu
-        savedMenu = nil
         NSApp.setActivationPolicy(.accessory)
     }
-
-    static let editMenu: NSMenu = {
-        let main = NSMenu()
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        appItem.submenu = appMenu
-        main.addItem(appItem)
-        let editItem = NSMenuItem()
-        let edit = NSMenu(title: "编辑")
-        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
-        edit.addItem(.separator())
-        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = edit
-        main.addItem(editItem)
-        return main
-    }()
 }
 
 /// 设置页的数据。每次改动：重新读文件 → 改 → 写回，避免覆盖别处（手改文件、别名）刚写的内容。
