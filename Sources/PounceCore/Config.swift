@@ -66,6 +66,8 @@ public struct Config: Sendable {
     public var clipboardHotkey = "cmd+shift+v"
     public var translateSelectionHotkey = "cmd+shift+d"
     public var translateWindowHotkey = "cmd+shift+f"
+    public var screenshotHotkey = "cmd+shift+a"
+    public var screenshotSaveDir = "~/Desktop"
 
     // 开头词
     public var filesPrefix = "fd"
@@ -201,6 +203,10 @@ public struct Config: Sendable {
             if let s = t["base_url"]?.string { translateBaseURL = s }
             if let s = t["model"]?.string { translateModel = s }
             if let s = t["target"]?.string { translateTarget = s }
+        }
+        if let s = v["screenshot"] {
+            if let h = s["hotkey"]?.string { screenshotHotkey = h }
+            if let d = s["save_dir"]?.string, !d.isEmpty { screenshotSaveDir = d }
         }
         if let a = v["appearance"] {
             if let w = a["width"]?.double { panelWidth = max(480, min(w, 1400)) }

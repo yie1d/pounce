@@ -46,6 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !hk.register(c.translateSelectionHotkey, { Features.shared.translate.translateSelection() }) { failed.append(c.translateSelectionHotkey) }
             if !hk.register(c.translateWindowHotkey, { Features.shared.translate.showWindow() }) { failed.append(c.translateWindowHotkey) }
         }
+        if c.isEnabled("screenshot") {
+            if !hk.register(c.screenshotHotkey, { Features.shared.screenshot.start() }) { failed.append(c.screenshotHotkey) }
+        }
         if !failed.isEmpty {
             Features.shared.notify("这些热键被别的程序占了：\(failed.joined(separator: "、"))。在设置里换一个，或者先关掉占用它的程序（比如 Alfred、CVAssistant）。")
         }
@@ -64,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let m = NSMenu()
         m.addItem(withTitle: "打开 Pounce", action: #selector(openPanel), keyEquivalent: "").target = self
         m.addItem(withTitle: "打开剪贴板", action: #selector(openClipboard), keyEquivalent: "").target = self
+        m.addItem(withTitle: "截图", action: #selector(takeScreenshot), keyEquivalent: "").target = self
         m.addItem(.separator())
         m.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
         m.addItem(withTitle: "重建文件索引", action: #selector(reindex), keyEquivalent: "").target = self
@@ -76,6 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openPanel() { panel.show(mode: nil) }
     @objc func openClipboard() { Features.shared.clipboard.showWindow() }
+    @objc func takeScreenshot() {
+        // 等菜单收起再冻屏，免得把菜单截进去
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { Features.shared.screenshot.start() }
+    }
     @objc func openSettings() { Features.shared.settings.show() }
     @objc func reindex() { Features.shared.files.reindex() }
     @objc func togglePause(_ sender: NSMenuItem) {

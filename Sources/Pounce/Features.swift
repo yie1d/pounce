@@ -15,6 +15,7 @@ final class Features {
     let preview = Previewer()
     let settings = SettingsFeature()
     let files = FilesFeature()
+    let screenshot = ScreenshotFeature()
 
     /// 系统通知（面板已经关了时用）
     func notify(_ text: String) {

@@ -77,6 +77,7 @@ swift test                    # 跑测试
 | `⌘⇧V` | 剪贴板历史窗口 |
 | `⌘⇧D` | 翻译选中的文字 |
 | `⌘⇧F` | 打开翻译小窗 |
+| `⌘⇧A` | 截图 |
 
 ### 主面板：开头打什么，就搜什么
 
@@ -146,6 +147,24 @@ swift test                    # 跑测试
 
 `_do` 可以是 `paste`（默认，粘贴到前台 app）、`open`、`copy`、`run`、`exec`。写在哪一层，下面都跟着用。只打每层名字的开头就能找到，比如 `j gh`、`j cmd b`。也可以在面板里打 `j add url/new https://...` 添加。
 
+### 截图（`⌘⇧A`）
+
+按下热键时先把屏幕冻住，再在上面框选；单击直接选中鼠标下的窗口。框好后旁边出现工具栏，就地标注：
+
+- **标注**：矩形、箭头、画笔、荧光笔、马赛克、文字、序号；6 种颜色、3 档粗细。点已有标注可以拖动，`⌫` 删掉，`⌘Z` / `⌘⇧Z` 撤销重做。
+- **识字**：用系统 Vision 识别中英文，结果复制到剪贴板。
+- **翻译**：识字后直接交给翻译。
+- **钉图**：钉在屏幕最上层，可拖动、滚轮或捏合缩放，右键调透明度；双击或 `Esc` 关掉。
+
+| 按键 | 作用 |
+|---|---|
+| `↩` / `⌘C` | 复制到剪贴板 |
+| `⌘S` | 保存到文件（默认 `~/Desktop`，设置里可改） |
+| `Esc` | 放弃（有标注时按两次） |
+| 右键 | 重新框选；还没框时退出 |
+
+第一次用要在 设置 → 通用 → 权限 打开「屏幕录制」，然后重启 Pounce。
+
 ### 其他
 
 - **计算器**：直接打 `3*1024`、`0xff+1`、`50% of 380`、`sqrt(2)`，↩ 复制结果。
@@ -187,6 +206,12 @@ swift test                    # 跑测试
 - [Loungy](https://github.com/MatthiasGrandl/Loungy)
 - [tauri-nspanel](https://github.com/ahkohd/tauri-nspanel)
 - [Maccy](https://github.com/p0deje/Maccy)
+- [capcap](https://github.com/realskyrin/capcap)
+- [Capso](https://github.com/lzhgus/Capso)
+- [TRex](https://github.com/amebalabs/TRex)
+- [Flameshot](https://github.com/flameshot-org/flameshot)
+- [Shottr](https://shottr.cc/)
+- [Snipaste](https://www.snipaste.com/)
 
 第三方许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 

@@ -50,6 +50,7 @@ struct SettingsRoot: View {
         case .process: ProcessPage(model: model)
         case .clipboard: ClipboardPage(model: model)
         case .translate: TranslatePage(model: model)
+        case .screenshot: ScreenshotPage(model: model)
         case .appearance: AppearancePage(model: model)
         case .advanced: AdvancedPage(model: model)
         }
@@ -73,6 +74,7 @@ struct GeneralPage: View {
                 let _ = st.tick
                 PermissionRow(title: "辅助功能", detail: "粘贴、读选中文字要用", granted: AXIsProcessTrusted(), anchor: "Privacy_Accessibility")
                 FullDiskRow(granted: Permissions.fullDiskAccess)
+                ScreenCaptureRow(granted: CGPreflightScreenCaptureAccess())
                 AutomationRow(terminal: model.config.effectiveTerminal, tick: st.tick)
             }
         }
@@ -107,6 +109,32 @@ struct PermissionRow: View {
             }
             Spacer()
             Button(granted == true ? "打开系统设置" : "去开启") { SettingsUI.openSystemSettings(anchor) }
+        }
+    }
+}
+
+/// 屏幕录制：截图要用。第一次请求时系统会弹窗并把 Pounce 加进列表；开完要重启才生效
+struct ScreenCaptureRow: View {
+    let granted: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(granted ? .green : .red)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("屏幕录制")
+                Text(granted ? "截图要用" : "截图要用。「去开启」后在系统设置里打开 Pounce，再点「重启 Pounce」。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if granted {
+                Button("打开系统设置") { SettingsUI.openSystemSettings("Privacy_ScreenCapture") }
+            } else {
+                Button("去开启") {
+                    if !CGRequestScreenCaptureAccess() { SettingsUI.openSystemSettings("Privacy_ScreenCapture") }
+                }
+                Button("重启 Pounce") { Permissions.relaunch() }
+            }
         }
     }
 }

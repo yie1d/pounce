@@ -125,6 +125,7 @@ public enum ConfigWriter {
                 ("provider", s(c.translateProvider)), ("base_url", s(c.translateBaseURL)),
                 ("model", s(c.translateModel)), ("target", s(c.translateTarget)),
             ])),
+            ("screenshot", .obj([("hotkey", s(c.screenshotHotkey)), ("save_dir", s(c.screenshotSaveDir))])),
             ("appearance", .obj([("width", n(c.panelWidth)), ("rows", n(Double(c.visibleRows)))])),
             ("keys", .map(sorted(c.keys) { .string($0) })),
         ])

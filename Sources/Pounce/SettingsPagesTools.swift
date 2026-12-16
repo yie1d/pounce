@@ -343,3 +343,24 @@ final class TranslateState: ObservableObject {
     @Published var testResult: (ok: Bool, text: String)?
     @Published var historyNote: String?
 }
+
+struct ScreenshotPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("启用", isOn: model.enabled("screenshot"))
+                LabeledContent("截图") { HotKeyField(value: model.config.screenshotHotkey) { s in model.update { $0.screenshotHotkey = s } } }
+                LabeledContent("保存到") {
+                    CommitField(title: "", value: model.config.screenshotSaveDir, prompt: "~/Desktop", width: 260) { s in
+                        model.update { $0.screenshotSaveDir = s.isEmpty ? "~/Desktop" : s }
+                    }
+                }
+            } footer: {
+                Text("按热键后：拖一块，或单击框住鼠标下的窗口。↩ 复制，⌘S 保存，Esc 放弃，右键重新框。工具栏里能标注、识字、翻译、钉在屏幕上。要「屏幕录制」权限，见 通用 → 权限。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
