@@ -128,34 +128,6 @@ struct ShellPage: View {
     }
 }
 
-struct CalcPage: View {
-    @ObservedObject var model: SettingsModel
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle("启用", isOn: model.enabled("calc"))
-            } footer: {
-                Text("不用开头词，直接打算式：3*1024、0xff+1、50% of 380、sqrt(2)、2^10。结果排第一，↩ 或 ⌘C 复制。").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-struct ProcessPage: View {
-    @ObservedObject var model: SettingsModel
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle("启用", isOn: model.enabled("process"))
-            } footer: {
-                Text("port 1420：谁占着这个端口；只打 port 列出所有在监听的。kill chrome：按名字找进程。↩ 或 ⌘⌫ 结束，⌘O 里能强制结束。只看得到你自己的进程。").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 struct ClipboardPage: View {
     @ObservedObject var model: SettingsModel
     @StateObject private var st = FieldState()   // note: 清空后的提示
