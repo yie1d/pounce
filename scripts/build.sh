@@ -11,12 +11,15 @@ BUNDLE_ID="com.yie1d.pounce"
 CERT_NAME="${POUNCE_CERT:-$( [ -f scripts/.signing ] && head -1 scripts/.signing || true )}"
 APP="build/$APP_NAME.app"
 DEST="/Applications/$APP_NAME.app"
-VERSION="${POUNCE_VERSION:-0.1.0}"   # 发布时由 CI 按标签传进来
+# 版本号：发布时由 CI 按标签传进来；本机编译取最近的 v* 标签（检查更新要靠它比新旧）
+VERSION="${POUNCE_VERSION:-$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//' || true)}"
+VERSION="${VERSION:-0.0.0}"
 BUILD_NO="$(date +%Y%m%d%H%M)"
 
 # 有固定的自签名证书就用它（重新编译后辅助功能权限不丢）；没有就用临时签名，每次重新编译后要重新给权限
 SIGN_ID="$CERT_NAME"
-if [ -z "$CERT_NAME" ] || ! security find-identity -v -p codesigning | grep -qF "\"$CERT_NAME\""; then
+# 不加 -v：CI 里导入的自签名证书没有「信任」，-v 会把它滤掉，但 codesign 照样能用它签
+if [ -z "$CERT_NAME" ] || ! security find-identity -p codesigning | grep -qF "\"$CERT_NAME\""; then
   echo "提示：没找到代码签名证书${CERT_NAME:+「$CERT_NAME」}，改用临时签名。每次重新编译后，要在 系统设置 → 隐私与安全性 → 辅助功能 里重新勾选 Pounce。" >&2
   echo "      想免掉这一步：在「钥匙串访问」里建一个代码签名证书，把证书名写进 scripts/.signing。" >&2
   SIGN_ID="-"
@@ -53,6 +56,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NO</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 yie1d · MIT License</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>

@@ -16,6 +16,7 @@ final class Features {
     let settings = SettingsFeature()
     let files = FilesFeature()
     let screenshot = ScreenshotFeature()
+    let update = UpdateFeature()
 
     /// 系统通知（面板已经关了时用）
     func notify(_ text: String) {

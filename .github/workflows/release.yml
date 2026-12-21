@@ -1,6 +1,7 @@
 # 推一个 v* 标签（如 v0.2.0）：在 GitHub 的 Mac 上编译、跑测试、打 zip，发到 Releases。
 # 手动运行（Actions 页面点 Run workflow）：只编译和测试，安装包作为附件留在这次运行里，不发版。
-# CI 里没有作者的证书，用临时签名；用户装完后要跑一次 xattr，见 README。
+# 用作者的自签名证书签（存在仓库 Secrets：SIGNING_P12、SIGNING_P12_PASSWORD），这样自动更新后权限不丢。
+# 第一次手动安装要跑一次 xattr，见 README；之后用 Pounce 自己的「检查更新」就不用了。
 name: release
 
 on:
@@ -16,6 +17,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # 取到标签，本机那套版本号逻辑也能用
 
       - name: Swift 版本
         run: swift --version
@@ -23,10 +26,29 @@ jobs:
       - name: 测试
         run: swift test --disable-sandbox
 
+      - name: 导入签名证书
+        env:
+          P12: ${{ secrets.SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; KP="$(openssl rand -hex 16)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
       - name: 编译打包
+        env:
+          POUNCE_CERT: yie1d Local Code Signing
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export POUNCE_VERSION="${GITHUB_REF_NAME#v}"; fi
           scripts/build.sh --no-install
+          # 必须是作者证书签的，自动更新才认
+          codesign -v -R='identifier "com.yie1d.pounce" and certificate leaf = H"9E3D40FE137FFC3F1DE31A9450BABB8B47029294"' build/Pounce.app
           ditto -c -k --keepParent build/Pounce.app build/Pounce.zip
           codesign --verify --strict build/Pounce.app
           lipo -archs build/Pounce.app/Contents/MacOS/Pounce
@@ -44,5 +66,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" build/Pounce.zip \
             --title "Pounce ${GITHUB_REF_NAME#v}" \
-            --notes "只支持 Apple 芯片，macOS 14 以上。安装步骤见 README：下载后先跑 xattr -dr com.apple.quarantine /Applications/Pounce.app" \
+            --notes "只支持 Apple 芯片，macOS 14 以上。已经装了 0.3.0 以上的：菜单栏 Pounce → 检查更新。第一次安装见 README：下载后先跑 xattr -dr com.apple.quarantine /Applications/Pounce.app" \
             || gh release upload "$GITHUB_REF_NAME" build/Pounce.zip --clobber

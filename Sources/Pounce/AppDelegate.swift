@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildStatusItem()
         registerHotkeys()
         startConfigPolling()
+        f.update.start()
         if let err { f.notify(err) }
     }
 
@@ -103,6 +104,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
         m.addItem(withTitle: "重建文件索引", action: #selector(reindex), keyEquivalent: "").target = self
         m.addItem(.separator())
+        m.addItem(withTitle: "关于 Pounce", action: #selector(about), keyEquivalent: "").target = self
+        m.addItem(withTitle: "检查更新…", action: #selector(checkUpdate), keyEquivalent: "").target = self
+        m.addItem(.separator())
         m.addItem(withTitle: "退出 Pounce", action: #selector(quit), keyEquivalent: "q").target = self
         statusItem.menu = m
     }
@@ -115,6 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func openSettings() { Features.shared.settings.show() }
     @objc func reindex() { Features.shared.files.reindex() }
+    @objc func about() { Features.shared.update.showAbout() }
+    @objc func checkUpdate() { Features.shared.update.check(manual: true) }
     @objc func quit() { NSApp.terminate(nil) }
 
     /// 配置文件改了就重新读（每 2 秒看一次修改时间，简单可靠）
