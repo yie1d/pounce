@@ -9,8 +9,9 @@ final class SettingsFeature: NSObject, NSWindowDelegate {
     private(set) var window: NSWindow?
     private var clickMonitor: Any?
 
-    func show() {
+    func show(page: SettingsModel.Page? = nil) {
         model.reload()
+        if let page { model.page = page }
         let w = window ?? makeWindow()
         window = w
         // 有窗口时临时显示 Dock 图标，才能正常切到前台、出现在 ⌘Tab 里
@@ -77,7 +78,7 @@ final class SettingsFeature: NSObject, NSWindowDelegate {
 @MainActor
 final class SettingsModel: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
-        case general, apps, files, entries, web, shell, clipboard, translate, screenshot, appearance, advanced
+        case general, apps, files, entries, web, shell, clipboard, translate, screenshot, appearance, advanced, about
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -92,6 +93,7 @@ final class SettingsModel: ObservableObject {
             case .screenshot: return "截图"
             case .appearance: return "外观"
             case .advanced: return "高级"
+            case .about: return "关于"
             }
         }
         var symbol: String {
@@ -107,6 +109,7 @@ final class SettingsModel: ObservableObject {
             case .screenshot: return "camera.viewfinder"
             case .appearance: return "paintbrush"
             case .advanced: return "slider.horizontal.3"
+            case .about: return "info.circle"
             }
         }
         static let features: [Page] = [.apps, .files, .entries, .web, .shell, .clipboard, .translate, .screenshot]

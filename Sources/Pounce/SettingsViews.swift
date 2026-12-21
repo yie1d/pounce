@@ -15,6 +15,7 @@ struct SettingsRoot: View {
                 Section("功能") { ForEach(SettingsModel.Page.features) { row($0) } }
                 row(.appearance)
                 row(.advanced)
+                row(.about)
             }
             .navigationSplitViewColumnWidth(min: 150, ideal: 170, max: 220)
             .toolbar(removing: .sidebarToggle)
@@ -51,6 +52,7 @@ struct SettingsRoot: View {
         case .screenshot: ScreenshotPage(model: model)
         case .appearance: AppearancePage(model: model)
         case .advanced: AdvancedPage(model: model)
+        case .about: AboutPage(update: Features.shared.update.model)
         }
     }
 }

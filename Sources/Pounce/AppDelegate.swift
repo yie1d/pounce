@@ -8,7 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var configWatcher: DispatchSourceFileSystemObject?
     var configMTime: Date?
-    private var panelItem, clipboardItem, screenshotItem: NSMenuItem?
+    private var panelItem, clipboardItem, screenshotItem, updateItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         EditKeys.installMainMenu()
@@ -27,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildStatusItem()
         registerHotkeys()
         startConfigPolling()
+        f.update.onPendingChange = { [weak self] in
+            self?.updateItem?.title = f.update.pending.map { "有新版本 \($0.version)…" } ?? "检查更新…"
+        }
         f.update.start()
         if let err { f.notify(err) }
     }
@@ -105,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(withTitle: "重建文件索引", action: #selector(reindex), keyEquivalent: "").target = self
         m.addItem(.separator())
         m.addItem(withTitle: "关于 Pounce", action: #selector(about), keyEquivalent: "").target = self
-        m.addItem(withTitle: "检查更新…", action: #selector(checkUpdate), keyEquivalent: "").target = self
+        updateItem = m.addItem(withTitle: "检查更新…", action: #selector(checkUpdate), keyEquivalent: "")
+        updateItem?.target = self
         m.addItem(.separator())
         m.addItem(withTitle: "退出 Pounce", action: #selector(quit), keyEquivalent: "q").target = self
         statusItem.menu = m
