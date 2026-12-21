@@ -8,6 +8,7 @@ import PounceCore
 /// 新旧版本是同一张证书签的，辅助功能、屏幕录制这些权限不会丢。
 @MainActor
 final class UpdateFeature {
+    static let latestPage = URL(string: "https://github.com/yie1d/pounce/releases/latest")!
     static let latestAPI = URL(string: "https://api.github.com/repos/yie1d/pounce/releases/latest")!
     static let releasesPage = URL(string: "https://github.com/yie1d/pounce/releases")!
     /// 只认这张证书签的包（「yie1d Local Code Signing」的 SHA-1）
@@ -42,12 +43,13 @@ final class UpdateFeature {
         if manual { Toast.show("正在检查更新…") }
         Task { @MainActor in
             defer { busy = false }
-            var req = URLRequest(url: Self.latestAPI, timeoutInterval: 15)
-            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             do {
-                let (data, resp) = try await URLSession.shared.data(for: req)
-                guard (resp as? HTTPURLResponse)?.statusCode == 200, let r = Release.parse(data) else {
-                    if manual { alert("检查更新失败", "GitHub 没有返回可用的版本信息。") }
+                // 版本号看 releases/latest 跳到哪个 tag（不受 API 次数限制）
+                var req = URLRequest(url: Self.latestPage, timeoutInterval: 15)
+                req.httpMethod = "HEAD"
+                let (_, resp) = try await URLSession.shared.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200, let url = resp.url, var r = Release.fromLatestPage(url) else {
+                    if manual { alert("检查更新失败", "GitHub 上没找到可用的版本。") }
                     return
                 }
                 UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastCheckKey)
@@ -56,11 +58,21 @@ final class UpdateFeature {
                     return
                 }
                 if !manual, UserDefaults.standard.string(forKey: skippedKey) == r.version { return }
+                r.notes = await Self.notes(for: r.version)
                 offer(r)
             } catch {
                 if manual { alert("检查更新失败", error.localizedDescription) }
             }
         }
+    }
+
+    /// 更新说明走 API，拿不到（被限次数、断网）就不显示，不影响更新
+    static func notes(for version: String) async -> String {
+        var req = URLRequest(url: latestAPI, timeoutInterval: 8)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200, let r = Release.parse(data), r.version == version else { return "" }
+        return r.notes
     }
 
     private func offer(_ r: Release) {

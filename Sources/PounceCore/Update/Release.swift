@@ -23,6 +23,16 @@ public struct Release: Equatable, Sendable {
                        notes: (o["body"] as? String) ?? "", zipURL: url, pageURL: page)
     }
 
+    /// 从 github.com/<repo>/releases/latest 跳转到的网址认出版本（不走 API：API 没登录每小时只给 60 次，公司、代理的出口 IP 一共享就不够）。
+    /// https://github.com/yie1d/pounce/releases/tag/v0.3.0 -> 0.3.0，安装包在 .../releases/download/v0.3.0/Pounce.zip
+    public static func fromLatestPage(_ url: URL) -> Release? {
+        let parts = url.pathComponents
+        guard let i = parts.firstIndex(of: "tag"), i + 1 < parts.count, i >= 2, parts[i - 1] == "releases" else { return nil }
+        let tag = parts[i + 1]
+        guard let zip = URL(string: "https://github.com" + parts[1..<(i - 1)].map { "/" + $0 }.joined() + "/releases/download/\(tag)/Pounce.zip") else { return nil }
+        return Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, notes: "", zipURL: zip, pageURL: url)
+    }
+
     /// a 比 b 新吗？按点分的数字逐段比，"0.10.0" > "0.9.1"；认不出的段当 0
     public static func isNewer(_ a: String, than b: String) -> Bool {
         let x = parts(a), y = parts(b)

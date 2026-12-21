@@ -13,6 +13,13 @@ import Testing
         #expect(!Release.isNewer("0.1.9", than: "0.2.0"))
     }
 
+    @Test func versionFromLatestPage() throws {
+        let r = try #require(Release.fromLatestPage(URL(string: "https://github.com/yie1d/pounce/releases/tag/v0.3.0")!))
+        #expect(r.version == "0.3.0")
+        #expect(r.zipURL.absoluteString == "https://github.com/yie1d/pounce/releases/download/v0.3.0/Pounce.zip")
+        #expect(Release.fromLatestPage(URL(string: "https://github.com/yie1d/pounce/releases")!) == nil, "没有版本就没跳过去")
+    }
+
     @Test func parseGitHubRelease() throws {
         let json = """
         {"tag_name": "v0.3.0", "body": "新功能", "html_url": "https://github.com/yie1d/pounce/releases/tag/v0.3.0",
