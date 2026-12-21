@@ -55,6 +55,9 @@ final class SettingsFeature: NSObject, NSWindowDelegate {
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "Pounce 设置"
+        // 顶上那条和下面的内容同一个底色、不要分隔线：不然它比内容亮一截，左边的竖线也接不上
+        w.titlebarAppearsTransparent = true
+        w.titlebarSeparatorStyle = .none
         w.isReleasedWhenClosed = false
         w.contentMinSize = NSSize(width: 680, height: 420)
         let host = NSHostingController(rootView: SettingsRoot(model: model))

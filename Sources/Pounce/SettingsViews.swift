@@ -31,6 +31,8 @@ struct SettingsRoot: View {
                     .formStyle(.grouped)
             }
             .navigationTitle((model.page ?? .general).title)
+            // 顶上那条不要单独的底色和下面那根线：和下面的内容连成一片（和系统设置一样），左边的分隔线也就对得齐了
+            .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .frame(minWidth: 680, minHeight: 420)
     }
