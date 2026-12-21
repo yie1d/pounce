@@ -133,16 +133,17 @@ struct ScreenShot {
     let image: CGImage
 }
 
-/// 用 ScreenCaptureKit 把每块屏幕截一张整图（不截鼠标，不截 Pounce 自己的窗口）
+/// 用 ScreenCaptureKit 把每块屏幕截一张整图（不截鼠标）。
+/// Pounce 自己的设置、剪贴板、钉图这些窗口照常截进去，截图不该让它们消失；只先收起一闪而过的小提示
 enum Snapshot {
     static func captureAllScreens() async throws -> [ScreenShot] {
+        await MainActor.run { Toast.hideNow(); HoverHint.hide() }      // 小提示先收起，免得冻进去
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let mine = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         var out: [ScreenShot] = []
         for screen in NSScreen.screens {
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
                   let display = content.displays.first(where: { $0.displayID == id.uint32Value }) else { continue }
-            let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
+            let filter = SCContentFilter(display: display, excludingWindows: [])
             let cfg = SCStreamConfiguration()
             let scale = screen.backingScaleFactor
             cfg.width = Int(screen.frame.width * scale)
@@ -181,6 +182,11 @@ enum WindowList {
 enum Toast {
     private static var panel: NSPanel?
     private static var hideWork: DispatchWorkItem?
+
+    static func hideNow() {
+        hideWork?.cancel()
+        panel?.orderOut(nil)
+    }
 
     static func show(_ text: String) {
         let label = NSTextField(labelWithString: text)
