@@ -13,6 +13,7 @@ struct SettingsRoot: View {
             List(selection: Binding(get: { model.page }, set: { PendingEdits.flush(); model.page = $0 })) {
                 row(.general)
                 Section("功能") { ForEach(SettingsModel.Page.features) { row($0) } }
+                    .collapsible(false)      // 侧栏的分组默认能折叠，这里只是个分组标题
                 row(.appearance)
                 row(.advanced)
                 row(.about)
