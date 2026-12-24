@@ -102,7 +102,8 @@ final class MenuBarFeature: NSObject, ObservableObject {
 
     /// 开 / 关下沉框（菜单栏开关、Pounce 菜单里都能调）
     func toggleDrawer() {
-        if drawer.isOpen { drawer.close(); return }
+        // 开关是系统画的，点它时全局监听先收到「点了外面」把框关了，然后才到这里：刚被这样关掉的，就当这次是「关」
+        if drawer.isOpen || Date().timeIntervalSince(drawer.closedByClickAt) < 0.5 { drawer.close(); return }
         let anchor = toggle?.button?.window?.frame
         drawer.open(items: hidden, perRow: perRow, below: (anchor?.width ?? 0) > 0 ? anchor : nil)
     }
@@ -398,6 +399,8 @@ private final class DrawerPanel: NSObject {
     private var panel: NSPanel?
     private var monitor: Any?
     private var items: [MenuBarHiding.Item] = []
+    /// 上次因为点了框外面而关掉的时间
+    private(set) var closedByClickAt = Date.distantPast
 
     init(owner: MenuBarFeature) { self.owner = owner }
 
@@ -480,7 +483,11 @@ private final class DrawerPanel: NSObject {
         owner.updateToggle(open: true)
         // 点外面或按 Esc 收起（框里的点击是 Pounce 自己的，全局监听收不到）
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
-            MainActor.assumeIsolated { if e.type != .keyDown || e.keyCode == 53 { self?.close() } }
+            MainActor.assumeIsolated {
+                guard e.type != .keyDown || e.keyCode == 53 else { return }
+                if e.type != .keyDown { self?.closedByClickAt = Date() }
+                self?.close()
+            }
         }
     }
 
