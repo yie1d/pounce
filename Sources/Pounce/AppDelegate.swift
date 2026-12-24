@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateItem?.title = f.update.pending.map { "有新版本 \($0.version)…" } ?? "检查更新…"
         }
         f.update.start()
+        f.dockLock.apply(enabled: engine.config.isEnabled("docklock"), autoSnap: engine.config.dockLockAutoSnap)
         if let err { f.notify(err) }
     }
 
@@ -147,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let err { Features.shared.notify(err); return }
         engine.reload(config: c)
         registerHotkeys()
+        Features.shared.dockLock.apply(enabled: c.isEnabled("docklock"), autoSnap: c.dockLockAutoSnap)
         NotificationCenter.default.post(name: .pounceConfigChanged, object: nil)
     }
 

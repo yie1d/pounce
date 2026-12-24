@@ -14,8 +14,6 @@ struct SettingsRoot: View {
                 row(.general)
                 Section("功能") { ForEach(SettingsModel.Page.features) { row($0) } }
                     .collapsible(false)      // 侧栏的分组默认能折叠，这里只是个分组标题
-                row(.appearance)
-                row(.advanced)
                 row(.about)
             }
             .navigationSplitViewColumnWidth(min: 150, ideal: 170, max: 220)
@@ -53,8 +51,7 @@ struct SettingsRoot: View {
         case .clipboard: ClipboardPage(model: model)
         case .translate: TranslatePage(model: model)
         case .screenshot: ScreenshotPage(model: model)
-        case .appearance: AppearancePage(model: model)
-        case .advanced: AdvancedPage(model: model)
+        case .tools: ToolsPage(model: model)
         case .about: AboutPage(update: Features.shared.update.model)
         }
     }
@@ -73,12 +70,6 @@ struct GeneralPage: View {
                 Toggle("开机自动启动", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: setLogin))
                 if let e = st.problem { Text(e).font(.caption).foregroundStyle(.red) }
             }
-            Section {
-                Toggle("计算器", isOn: model.enabled("calc"))
-                Text("不用开头词，直接打算式：3*1024、0xff+1、50% of 380、sqrt(2)、2^10。↩ 或 ⌘C 复制结果。").font(.caption).foregroundStyle(.secondary)
-                Toggle("端口和进程", isOn: model.enabled("process"))
-                Text("port 1420 看谁占着端口，只打 port 列出所有在监听的；kill chrome 按名字找进程。↩ 或 ⌘⌫ 结束，⌘O 里能强制结束。").font(.caption).foregroundStyle(.secondary)
-            } header: { Text("小工具") }
             Section("权限") {
                 let _ = st.tick
                 PermissionRow(title: "辅助功能", detail: "粘贴、读选中文字要用", granted: AXIsProcessTrusted(), anchor: "Privacy_Accessibility")
@@ -304,82 +295,3 @@ enum Permissions {
 
 // MARK: 外观
 
-struct AppearancePage: View {
-    @ObservedObject var model: SettingsModel
-    @StateObject private var st = FieldState()   // number: 拖动中的宽度
-
-    var body: some View {
-        Form {
-            Section {
-                LabeledContent("面板宽度") {
-                    HStack {
-                        Slider(value: Binding(get: { st.number ?? model.config.panelWidth }, set: { st.number = $0 }), in: 480...1400, step: 10) { editing in
-                            if !editing, let w = st.number { model.update { $0.panelWidth = w }; st.number = nil }
-                        }
-                        .frame(width: 220)
-                        Text("\(Int(st.number ?? model.config.panelWidth))").monospacedDigit().frame(width: 44, alignment: .trailing)
-                    }
-                }
-                Stepper("显示几行：\(model.config.visibleRows)", value: model.binding(\.visibleRows), in: 4...20)
-                LabeledContent("浅色 / 深色") { Text("跟随系统").foregroundStyle(.secondary) }
-                LabeledContent("面板位置") {
-                    HStack {
-                        Button("回到默认位置") { PanelController.resetSavedPositions(); st.note = "已重置，下次弹出时生效" }
-                        if let n = st.note { Text(n).font(.caption).foregroundStyle(.secondary) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: 高级
-
-struct AdvancedPage: View {
-    @ObservedObject var model: SettingsModel
-    @StateObject private var st = FieldState()
-
-    static let order: [ActionKind] = [.primary, .reveal, .iterm, .copy, .parent, .enter, .preview, .delete, .copyName]
-    static let names: [ActionKind: String] = [
-        .primary: "用它（打开 / 粘贴 / 执行）", .reveal: "看它在哪", .iterm: "在终端打开", .copy: "复制",
-        .parent: "上一级", .enter: "进去", .preview: "预览", .delete: "删除", .copyName: "复制名字",
-    ]
-    static let others: [(String, String)] = [
-        ("⌘O", "操作列表"), ("↑ ↓ / ⌃P ⌃N", "上下移动"), ("⌘1~⌘9", "执行第 n 项"), ("Tab", "把名字或路径填进输入框"),
-        ("Esc", "清空 / 返回 / 关闭"), ("⌫（输入为空）", "回上一层"), ("⇧⌘.", "显示 / 隐藏隐藏文件"),
-        ("⌘Z", "撤销刚才的删除"), ("⌥⌘A", "起别名"), ("⌘,", "设置"),
-    ]
-
-    var body: some View {
-        Form {
-            Section("按键（现在只能看，不能在这里改）") {
-                let rows = Self.order.map { (Actions.shortcuts[$0] ?? "", Self.names[$0] ?? $0.rawValue) } + Self.others
-                ListBox(count: rows.count, columns: [ListColumn(title: "做什么", width: 260), ListColumn(title: "按键", mono: true)], rows: 7.5,
-                        cell: { i, col in col == 0 ? ListCell(text: rows[i].1) : ListCell(text: rows[i].0, dim: true) },
-                        add: nil, remove: nil)
-            }
-            Section {
-                HStack {
-                    Button("打开配置文件夹") { Paths.ensure(Paths.configDir); NSWorkspace.shared.open(URL(fileURLWithPath: Paths.configDir)) }
-                    Button("打开日志") { Paths.ensure(Paths.logDir); NSWorkspace.shared.open(URL(fileURLWithPath: Paths.logDir)) }
-                }
-                HStack {
-                    Button("重置学习记录…", role: .destructive, action: resetLearning)
-                    if let n = st.note { Text(n).font(.caption).foregroundStyle(.secondary) }
-                }
-            } footer: {
-                Text("学习记录让常选的排在前面。重置后排名回到初始状态。").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    func resetLearning() {
-        guard SettingsUI.confirm("重置全部学习记录？", info: "常用项的排名会回到初始状态，不能撤销。", ok: "重置") else { return }
-        if let engine = Features.shared.engine {
-            engine.learner.resetAll()
-            st.note = "已重置"
-        } else {
-            st.note = "Pounce 还没启动完，没重置"
-        }
-    }
-}

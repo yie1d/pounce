@@ -68,6 +68,8 @@ public struct Config: Sendable {
     public var translateWindowHotkey = "cmd+shift+f"
     public var screenshotHotkey = "cmd+shift+a"
     public var screenshotSaveDir = "~/Desktop"
+    /// Dock 锁定：Dock 已经跑到别的屏时，鼠标停下后自动把它叫回来
+    public var dockLockAutoSnap = false
 
     // 开头词
     public var filesPrefix = "fd"
@@ -142,7 +144,9 @@ public struct Config: Sendable {
 
     public init() {}
 
-    public func isEnabled(_ feature: String) -> Bool { enabled[feature] ?? true }
+    public func isEnabled(_ feature: String) -> Bool { enabled[feature] ?? !Self.offByDefault.contains(feature) }
+    /// 默认关的功能：Dock 锁定会改鼠标事件，只给要的人开
+    public static let offByDefault: Set<String> = ["docklock"]
 
     /// 读配置。文件不存在就用默认值；格式错时返回默认值和错误信息。
     public static func load(path: String = Paths.configFile) -> (Config, String?) {
@@ -208,6 +212,7 @@ public struct Config: Sendable {
             if let h = s["hotkey"]?.string { screenshotHotkey = h }
             if let d = s["save_dir"]?.string, !d.isEmpty { screenshotSaveDir = d }
         }
+        if let d = v["docklock"], let b = d["auto_snap"]?.bool { dockLockAutoSnap = b }
         if let a = v["appearance"] {
             if let w = a["width"]?.double { panelWidth = max(480, min(w, 1400)) }
             if let r = a["rows"]?.int { visibleRows = max(4, min(r, 20)) }

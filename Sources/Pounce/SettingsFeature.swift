@@ -81,7 +81,7 @@ final class SettingsFeature: NSObject, NSWindowDelegate {
 @MainActor
 final class SettingsModel: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
-        case general, apps, files, entries, web, shell, clipboard, translate, screenshot, appearance, advanced, about
+        case general, apps, files, entries, web, shell, clipboard, translate, screenshot, tools, about
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -94,8 +94,7 @@ final class SettingsModel: ObservableObject {
             case .clipboard: return "剪贴板"
             case .translate: return "翻译"
             case .screenshot: return "截图"
-            case .appearance: return "外观"
-            case .advanced: return "高级"
+            case .tools: return "小工具"
             case .about: return "关于"
             }
         }
@@ -110,12 +109,11 @@ final class SettingsModel: ObservableObject {
             case .clipboard: return "doc.on.clipboard"
             case .translate: return "character.bubble"
             case .screenshot: return "camera.viewfinder"
-            case .appearance: return "paintbrush"
-            case .advanced: return "slider.horizontal.3"
+            case .tools: return "wrench.and.screwdriver"
             case .about: return "info.circle"
             }
         }
-        static let features: [Page] = [.apps, .files, .entries, .web, .shell, .clipboard, .translate, .screenshot]
+        static let features: [Page] = [.apps, .files, .entries, .web, .shell, .clipboard, .translate, .screenshot, .tools]
     }
 
     @Published var page: Page? = .general

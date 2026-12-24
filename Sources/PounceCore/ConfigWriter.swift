@@ -126,6 +126,7 @@ public enum ConfigWriter {
                 ("model", s(c.translateModel)), ("target", s(c.translateTarget)),
             ])),
             ("screenshot", .obj([("hotkey", s(c.screenshotHotkey)), ("save_dir", s(c.screenshotSaveDir))])),
+            ("docklock", .obj([("auto_snap", b(c.dockLockAutoSnap))])),
             ("appearance", .obj([("width", n(c.panelWidth)), ("rows", n(Double(c.visibleRows)))])),
             ("keys", .map(sorted(c.keys) { .string($0) })),
         ])

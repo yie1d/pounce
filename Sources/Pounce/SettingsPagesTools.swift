@@ -339,3 +339,37 @@ struct ScreenshotPage: View {
         }
     }
 }
+
+/// 小工具：一个开关一行，问号上停一下看说明
+struct ToolsPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                row("计算器", "calc", "不用开头词，直接在面板里打算式：3*1024、0xff+1、50% of 380、sqrt(2)、2^10。结果排第一，↩ 或 ⌘C 复制。")
+                row("端口和进程", "process", "port 1420：看谁占着这个端口；只打 port 列出所有在监听的。kill chrome：按名字找进程。↩ 或 ⌘⌫ 结束，⌘O 里能强制结束。只看得到你自己的进程。")
+                row("Dock 锁定", "docklock", "接了外接显示器时，把底部 Dock 锁在 MacBook 内置屏（没有内置屏就锁在主屏），鼠标碰到别的屏底边不会把 Dock 叫过去。只在 Dock 放在底部、至少两块屏时起作用，要「辅助功能」权限。")
+                if model.config.isEnabled("docklock") {
+                    Toggle(isOn: Binding(get: { model.config.dockLockAutoSnap }, set: { v in model.update { $0.dockLockAutoSnap = v } })) {
+                        HStack(spacing: 6) {
+                            Text("Dock 跑走了自动拉回")
+                            Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
+                                .help("Dock 已经在别的屏上时，等鼠标停下半秒，把光标挪到内置屏底边一下，把 Dock 叫回来，再放回原处。")
+                        }
+                    }
+                    .padding(.leading, 20)
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ key: String, _ help: String) -> some View {
+        Toggle(isOn: model.enabled(key)) {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: "questionmark.circle").foregroundStyle(.secondary).help(help)
+            }
+        }
+    }
+}
