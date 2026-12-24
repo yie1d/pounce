@@ -386,3 +386,80 @@ struct FallbackSection: View {
         }
     }
 }
+
+/// 藏菜单栏图标（macOS 27），照 Thaw：拖进「下沉框」的藏起来，点菜单栏上的「○○○」打开
+struct MenuBarPage: View {
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var feature: MenuBarFeature
+    @StateObject private var list = ItemList()   // 不用 @State：这套工具链的宏插件不稳
+
+    final class ItemList: ObservableObject {
+        @Published var all: [MenuBarHiding.Item] = []
+        @Published var loading = true
+    }
+
+    var body: some View {
+        let hidden = feature.hidden
+        let shown = list.all.filter { !hidden.contains($0) }
+        Form {
+            Section {
+                Toggle("启用", isOn: model.enabled("menubar"))
+                Stepper(value: Binding(get: { model.config.menubarPerRow }, set: { v in model.update { $0.menubarPerRow = v } }), in: 3...20) {
+                    LabeledContent("下沉框每行最多", value: "\(model.config.menubarPerRow) 个")
+                }
+                if let p = feature.problem { Text(p).font(.caption).foregroundStyle(.red) }
+            } footer: {
+                Text("放进下沉框的图标不在菜单栏上显示，点菜单栏上的「○○○」在下面弹出来，点一个就临时放回菜单栏、打开它的菜单。把一行拖到另一栏，或者点右边的箭头。一个 app 的图标会一起藏；不在「应用程序」里的 app 有藏起来的图标时也会被藏。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("菜单栏上") {
+                if list.loading { ProgressView().controlSize(.small) }
+                else if shown.isEmpty { dropHint("把下沉框里的拖到这里，放回菜单栏") }
+                ForEach(shown, id: \.key) { i in row(i, hidden: false) }
+            }
+            .dropDestination(for: String.self) { keys, _ in
+                feature.setHidden(hidden.filter { !keys.contains($0.key) }); return true
+            }
+            Section("下沉框") {
+                if hidden.isEmpty { dropHint("把要藏的拖到这里") }
+                ForEach(hidden, id: \.key) { i in
+                    row(i, hidden: true)
+                        .dropDestination(for: String.self) { keys, _ in insert(keys, before: i); return true }
+                }
+            }
+            .dropDestination(for: String.self) { keys, _ in insert(keys, before: nil); return true }
+        }
+        .task { list.all = await feature.menuBarItems(); list.loading = false }
+    }
+
+    /// 拖进下沉框：放在 before 前面（nil 就放最后），已经在框里的就是挪位置
+    private func insert(_ keys: [String], before: MenuBarHiding.Item?) {
+        let moving = keys.map(MenuBarHiding.Item.init(key:))
+        var rest = feature.hidden.filter { !moving.contains($0) }
+        let at = before.flatMap { rest.firstIndex(of: $0) } ?? rest.count
+        rest.insert(contentsOf: moving, at: at)
+        feature.setHidden(rest)
+    }
+
+    private func row(_ i: MenuBarHiding.Item, hidden: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+            if let img = feature.icon(i) {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(width: 18, height: 18)
+            }
+            Text(feature.title(i))
+            Spacer()
+            Button {
+                hidden ? feature.setHidden(feature.hidden.filter { $0 != i }) : feature.setHidden(feature.hidden + [i])
+            } label: { Image(systemName: hidden ? "arrow.up.circle" : "arrow.down.circle") }
+                .buttonStyle(.borderless)
+                .help(hidden ? "放回菜单栏" : "放进下沉框")
+        }
+        .contentShape(Rectangle())
+        .draggable(i.key)
+    }
+
+    private func dropHint(_ t: String) -> some View {
+        Text(t).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 28)
+    }
+}

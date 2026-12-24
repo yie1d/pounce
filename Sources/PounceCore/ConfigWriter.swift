@@ -127,6 +127,7 @@ public enum ConfigWriter {
             ])),
             ("screenshot", .obj([("hotkey", s(c.screenshotHotkey)), ("save_dir", s(c.screenshotSaveDir))])),
             ("docklock", .obj([("auto_snap", b(c.dockLockAutoSnap))])),
+            ("menubar", .obj([("per_row", n(Double(c.menubarPerRow)))])),
             ("appearance", .obj([("width", n(c.panelWidth)), ("rows", n(Double(c.visibleRows)))])),
             ("keys", .map(sorted(c.keys) { .string($0) })),
         ])

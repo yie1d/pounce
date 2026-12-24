@@ -18,6 +18,7 @@ final class Features {
     let screenshot = ScreenshotFeature()
     let update = UpdateFeature()
     let dockLock = DockLockFeature()
+    let menubar = MenuBarFeature()
 
     /// 系统通知（面板已经关了时用）
     func notify(_ text: String) {

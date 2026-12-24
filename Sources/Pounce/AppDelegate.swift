@@ -32,11 +32,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         f.update.start()
         f.dockLock.apply(enabled: engine.config.isEnabled("docklock"), autoSnap: engine.config.dockLockAutoSnap)
+        f.menubar.apply(engine.config)
         if let err { f.notify(err) }
     }
 
     func applicationWillTerminate(_ n: Notification) {
         engine?.learner.save()
+        Features.shared.menubar.shutdown()
     }
 
     func registerHotkeys() {
@@ -104,6 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardItem = m.addItem(withTitle: "打开剪贴板", action: #selector(openClipboard), keyEquivalent: "")
         screenshotItem = m.addItem(withTitle: "截图", action: #selector(takeScreenshot), keyEquivalent: "")
         for it in [panelItem, clipboardItem, screenshotItem] { it?.target = self }
+        if Features.shared.menubar.isAvailable {
+            m.addItem(withTitle: "藏起来的菜单栏图标", action: #selector(hiddenIcons), keyEquivalent: "").target = self
+        }
         m.addItem(.separator())
         m.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
         m.addItem(withTitle: "重建文件索引", action: #selector(reindex), keyEquivalent: "").target = self
@@ -121,6 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func takeScreenshot() {
         // 等菜单收起再冻屏，免得把菜单截进去
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { Features.shared.screenshot.start() }
+    }
+    @objc func hiddenIcons() {
+        let f = Features.shared.menubar
+        engine.config.isEnabled("menubar") ? DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { f.toggleDrawer() } : f.openSettings()
     }
     @objc func openSettings() { Features.shared.settings.show() }
     @objc func reindex() { Features.shared.files.reindex() }
@@ -149,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.reload(config: c)
         registerHotkeys()
         Features.shared.dockLock.apply(enabled: c.isEnabled("docklock"), autoSnap: c.dockLockAutoSnap)
+        Features.shared.menubar.apply(c)
         NotificationCenter.default.post(name: .pounceConfigChanged, object: nil)
     }
 

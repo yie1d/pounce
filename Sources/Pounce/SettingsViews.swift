@@ -52,6 +52,7 @@ struct SettingsRoot: View {
         case .translate: TranslatePage(model: model)
         case .screenshot: ScreenshotPage(model: model)
         case .tools: ToolsPage(model: model)
+        case .menubar: MenuBarPage(model: model, feature: Features.shared.menubar)
         case .about: AboutPage(update: Features.shared.update.model)
         }
     }

@@ -81,7 +81,7 @@ final class SettingsFeature: NSObject, NSWindowDelegate {
 @MainActor
 final class SettingsModel: ObservableObject {
     enum Page: String, CaseIterable, Identifiable {
-        case general, apps, files, entries, web, shell, clipboard, translate, screenshot, tools, about
+        case general, apps, files, entries, web, shell, clipboard, translate, screenshot, menubar, tools, about
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -94,6 +94,7 @@ final class SettingsModel: ObservableObject {
             case .clipboard: return "剪贴板"
             case .translate: return "翻译"
             case .screenshot: return "截图"
+            case .menubar: return "菜单栏"
             case .tools: return "小工具"
             case .about: return "关于"
             }
@@ -109,11 +110,15 @@ final class SettingsModel: ObservableObject {
             case .clipboard: return "doc.on.clipboard"
             case .translate: return "character.bubble"
             case .screenshot: return "camera.viewfinder"
+            case .menubar: return "menubar.rectangle"
             case .tools: return "wrench.and.screwdriver"
             case .about: return "info.circle"
             }
         }
-        static let features: [Page] = [.apps, .files, .entries, .web, .shell, .clipboard, .translate, .screenshot, .tools]
+        /// 「菜单栏」（藏图标）只在 macOS 27 上有，低于 27 不显示
+        @MainActor static var features: [Page] {
+            [.apps, .files, .entries, .web, .shell, .clipboard, .translate, .screenshot] + (Features.shared.menubar.isAvailable ? [.menubar] : []) + [.tools]
+        }
     }
 
     @Published var page: Page? = .general
