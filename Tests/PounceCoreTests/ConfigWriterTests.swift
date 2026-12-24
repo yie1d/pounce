@@ -128,13 +128,13 @@ import Testing
         var c = Config()
         c.translateBaseURL = "https://a.com/v1"; c.translateModel = "m\"x"; c.clipboardMaxItems = 800
         c.clipboardExcludeApps = ["com.a.b"]; c.keys["copy"] = "cmd+shift+c"; c.types["img2"] = ["raw"]
-        c.recordOnly.removeAll { $0 == "Pods" }; c.shellNewTab = false; c.visibleRows = 10; c.fallbacks = ["bd"]
+        c.recordOnly.removeAll { $0 == "Pods" }; c.shellNewTab = false; c.visibleRows = 10; c.fallbacks = [Fallback(name: "百度", run: "bd {q}")]
         let first = try ConfigWriter.render(c, original: nil)
         let r = try parse(first)
         #expect(r.translateModel == "m\"x"); #expect(r.clipboardMaxItems == 800)
         #expect(r.clipboardExcludeApps == ["com.a.b"]); #expect(r.keys == ["copy": "cmd+shift+c"])
         #expect(r.types["img2"] == ["raw"]); #expect(r.recordOnly == c.recordOnly)
-        #expect(!(r.shellNewTab)); #expect(r.visibleRows == 10); #expect(r.fallbacks == ["bd"])
+        #expect(!(r.shellNewTab)); #expect(r.visibleRows == 10); #expect(r.fallbacks == [Fallback(name: "百度", run: "bd {q}")])
         #expect(try ConfigWriter.render(r, original: first) == first)
     }
 

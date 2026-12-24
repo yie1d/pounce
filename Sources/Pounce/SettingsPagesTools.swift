@@ -32,7 +32,6 @@ struct WebPage: View {
             } footer: {
                 Text("在面板里打「关键词 空格 要搜的字」。点 + 添加，双击一行修改。").font(.caption).foregroundStyle(.secondary)
             }
-            fallbackSection
         }
     }
 
@@ -48,8 +47,14 @@ struct WebPage: View {
                         guard c.web.indices.contains(i) else { return }
                         let old = c.web[i].prefix
                         c.web[i] = e
-                        // 改了关键词，「没结果时」里引用的也跟着改
-                        if old != e.prefix { c.fallbacks = c.fallbacks.map { $0 == old ? e.prefix : $0 } }
+                        // 改了关键词，「没搜到时」里用它的命令也跟着改
+                        if old != e.prefix {
+                            c.fallbacks = c.fallbacks.map { f in
+                                var f = f
+                                if f.run.hasPrefix(old + " ") { f.run = e.prefix + f.run.dropFirst(old.count) }
+                                return f
+                            }
+                        }
                     } else {
                         c.web.append(e)
                     }
@@ -58,46 +63,6 @@ struct WebPage: View {
         }
     }
 
-    func fallbackName(_ f: String) -> String {
-        switch f {
-        case "files": return "用 \(model.config.filesPrefix) 搜文件"
-        case "entries": return "用 \(model.config.entriesPrefix) 搜条目"
-        default: return model.config.web.first { $0.prefix == f }.map { "\($0.name)搜" } ?? "\(f)（没有这个引擎）"
-        }
-    }
-
-    var fallbackSection: some View {
-        let list = model.config.fallbacks
-        let options = (["files", "entries"] + model.config.web.map(\.prefix)).filter { !list.contains($0) }
-        return Section {
-            ListBox(count: list.count, rows: 4.5, cell: { i, _ in ListCell(text: "\(i + 1). \(fallbackName(list[i]))") }, add: nil, remove: { i in
-                model.update { if $0.fallbacks.indices.contains(i) { $0.fallbacks.remove(at: i) } }
-            }, extra: { st in
-                AnyView(HStack(spacing: 0) {
-                    Menu {
-                        ForEach(options, id: \.self) { o in Button(fallbackName(o)) { model.update { $0.fallbacks.append(o) } } }
-                    } label: { Image(systemName: "plus") }
-                    .menuIndicator(.hidden).fixedSize().disabled(options.isEmpty).help("添加")
-                    Button { if let i = st.row, i > 0 { move(i, -1); st.row = i - 1 } } label: { Image(systemName: "chevron.up").frame(width: 22, height: 18) }
-                        .disabled((st.row ?? 0) == 0).help("上移")
-                    Button { if let i = st.row, i < list.count - 1 { move(i, 1); st.row = i + 1 } } label: { Image(systemName: "chevron.down").frame(width: 22, height: 18) }
-                        .disabled(st.row.map { $0 >= list.count - 1 } ?? true).help("下移")
-                })
-            })
-        } header: {
-            Text("没结果时")
-        } footer: {
-            Text("直接打没搜到 app 时底下给这几项，↩ 走第一项。").font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    func move(_ i: Int, _ d: Int) {
-        model.update { c in
-            let j = i + d
-            guard c.fallbacks.indices.contains(i), c.fallbacks.indices.contains(j) else { return }
-            c.fallbacks.swapAt(i, j)
-        }
-    }
 }
 
 struct ShellPage: View {
@@ -370,6 +335,54 @@ struct ToolsPage: View {
                 Text(title)
                 Image(systemName: "questionmark.circle").foregroundStyle(.secondary).help(help)
             }
+        }
+    }
+}
+
+/// 没搜到 app 时底下给的几项：名字 + 命令（和在面板里打的一样）
+struct FallbackSection: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let list = model.config.fallbacks
+        Section {
+            ListBox(count: list.count, columns: [ListColumn(title: "名字", width: 140), ListColumn(title: "命令", mono: true)], rows: 4.5,
+                    cell: { i, col in ListCell(text: col == 0 ? list[i].name : list[i].run, dim: col == 1) },
+                    open: { i in edit(i) },
+                    add: { edit(nil) },
+                    remove: { i in model.update { if $0.fallbacks.indices.contains(i) { $0.fallbacks.remove(at: i) } } },
+                    extra: { st in
+                        AnyView(HStack(spacing: 0) {
+                            Button { if let i = st.row, i > 0 { move(i, -1); st.row = i - 1 } } label: { Image(systemName: "chevron.up").frame(width: 22, height: 18) }
+                                .disabled((st.row ?? 0) == 0).help("上移")
+                            Button { if let i = st.row, i < list.count - 1 { move(i, 1); st.row = i + 1 } } label: { Image(systemName: "chevron.down").frame(width: 22, height: 18) }
+                                .disabled(st.row.map { $0 >= list.count - 1 } ?? true).help("下移")
+                        })
+                    })
+        } header: {
+            Text("没搜到时")
+        } footer: {
+            Text("直接打字没搜到 app 时，底下按顺序给这几项，↩ 走第一项。命令和在面板里打的一样，{q} 换成你打的字，比如 fd {q}、j {q}、bd {q}、> {q}。点 + 添加，双击一行修改。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    func edit(_ i: Int?) {
+        let f = i.flatMap { model.config.fallbacks.indices.contains($0) ? model.config.fallbacks[$0] : nil }
+        SettingsUI.sheet { close in
+            FallbackSheet(fallback: f, save: { n in
+                model.update { c in
+                    if let i { if c.fallbacks.indices.contains(i) { c.fallbacks[i] = n } } else { c.fallbacks.append(n) }
+                }
+            }, close: close)
+        }
+    }
+
+    func move(_ i: Int, _ d: Int) {
+        model.update { c in
+            let j = i + d
+            guard c.fallbacks.indices.contains(i), c.fallbacks.indices.contains(j) else { return }
+            c.fallbacks.swapAt(i, j)
         }
     }
 }

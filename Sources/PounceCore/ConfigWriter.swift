@@ -107,7 +107,7 @@ public enum ConfigWriter {
             ("clipboard_hotkey", .ifPresent(.string(c.clipboardHotkey))),
             ("prefixes", .obj([("files", s(c.filesPrefix)), ("entries", s(c.entriesPrefix)), ("shell", s(c.shellPrefix))])),
             ("web", .leaf(.array(c.web.map { .object([("prefix", .string($0.prefix)), ("name", .string($0.name)), ("url", .string($0.template))]) }))),
-            ("fallbacks", a(c.fallbacks)),
+            ("fallbacks", .leaf(.array(c.fallbacks.map { .object([("name", .string($0.name)), ("run", .string($0.run))]) }))),
             ("enabled", .map(sorted(c.enabled) { .bool($0) })),
             ("apps", .obj([("dirs", a(c.appDirs)), ("terminal", s(c.terminal))])),
             ("aliases", .map(sorted(c.aliases) { .string($0) })),

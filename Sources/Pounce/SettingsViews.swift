@@ -70,6 +70,7 @@ struct GeneralPage: View {
                 Toggle("开机自动启动", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: setLogin))
                 if let e = st.problem { Text(e).font(.caption).foregroundStyle(.red) }
             }
+            FallbackSection(model: model)
             Section("权限") {
                 let _ = st.tick
                 PermissionRow(title: "辅助功能", detail: "粘贴、读选中文字要用", granted: AXIsProcessTrusted(), anchor: "Privacy_Accessibility")

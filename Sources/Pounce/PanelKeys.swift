@@ -203,7 +203,7 @@ extension PanelController {
     func webSearchCurrent() {
         let q = lastQuery ?? parseCurrent()
         let text = q.text.isEmpty ? field.stringValue : q.text
-        guard !text.isEmpty, let e = config.web.first(where: { config.fallbacks.contains($0.prefix) }) ?? config.web.first else { return }
+        guard !text.isEmpty, let e = config.web.first(where: { e in config.fallbacks.contains { $0.run.hasPrefix(e.prefix + " ") } }) ?? config.web.first else { return }
         hide()
         if let u = URL(string: WebProvider.url(e, text)) { NSWorkspace.shared.open(u) }
     }

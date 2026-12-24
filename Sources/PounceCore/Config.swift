@@ -24,6 +24,25 @@ public enum Paths {
     }
 }
 
+/// 没搜到 app 时底下给的一项：名字（显示用）+ 命令（和在面板里打的一样，{q} 换成打的字）
+public struct Fallback: Sendable, Equatable {
+    public var name: String
+    public var run: String
+    public init(name: String, run: String) { self.name = name; self.run = run }
+
+    /// 把打的字填进命令：有 {q} 就替换，没有就接在后面
+    public func command(_ q: String) -> String {
+        run.contains("{q}") ? run.replacingOccurrences(of: "{q}", with: q) : run.trimmingCharacters(in: .whitespaces) + " " + q
+    }
+
+    /// 这一项哪里不对（设置页小窗用），没问题返回 nil
+    public var problem: String? {
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return "写个名字" }
+        if run.trimmingCharacters(in: .whitespaces).isEmpty { return "写条命令，比如 fd {q}" }
+        return nil
+    }
+}
+
 public struct WebEngine: Sendable, Equatable {
     public var prefix: String
     public var name: String
@@ -80,7 +99,9 @@ public struct Config: Sendable {
         WebEngine(prefix: "bd", name: "百度", template: "https://www.baidu.com/s?wd={query}"),
     ]
     /// 没结果时的回退：files / entries / 网页引擎前缀
-    public var fallbacks = ["files", "entries", "bd"]
+    public var fallbacks: [Fallback] = [
+        Fallback(name: "搜文件", run: "fd {q}"), Fallback(name: "搜条目", run: "j {q}"), Fallback(name: "百度搜", run: "bd {q}"),
+    ]
 
     // 功能开关
     public var enabled: [String: Bool] = ["apps": true, "files": true, "entries": true, "web": true,
@@ -175,7 +196,18 @@ public struct Config: Sendable {
                 return WebEngine(prefix: p, name: e["name"]?.string ?? p, template: t)
             }
         }
-        if let f = v["fallbacks"]?.stringArray { fallbacks = f }
+        if let f = v["fallbacks"]?.array {
+            // 新写法 {"name", "run"}；旧写法是一串关键字（files / entries / 引擎关键词），照旧认
+            fallbacks = f.compactMap { e in
+                if let r = e["run"]?.string { return Fallback(name: e["name"]?.string ?? r, run: r) }
+                switch e.string {
+                case "files"?: return Fallback(name: "搜文件", run: filesPrefix + " {q}")
+                case "entries"?: return Fallback(name: "搜条目", run: entriesPrefix + " {q}")
+                case let p?: return Fallback(name: (web.first { $0.prefix == p }?.name ?? p) + "搜", run: p + " {q}")
+                default: return nil
+                }
+            }
+        }
         if let e = v["enabled"]?.pairs { for (k, b) in e { if let b = b.bool { enabled[k] = b } } }
         if let a = v["apps"] {
             if let d = a["dirs"]?.stringArray { appDirs = d }

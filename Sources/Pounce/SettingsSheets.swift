@@ -246,3 +246,37 @@ struct TextSheet: View {
         }
     }
 }
+
+struct FallbackSheet: View {
+    let isNew: Bool
+    let save: (Fallback) -> Void
+    let close: () -> Void
+    @StateObject private var st: FieldState
+
+    init(fallback: Fallback?, save: @escaping (Fallback) -> Void, close: @escaping () -> Void) {
+        isNew = fallback == nil
+        self.save = save
+        self.close = close
+        let s = FieldState()
+        s.text = fallback?.name ?? ""
+        s.text2 = fallback?.run ?? ""
+        _st = StateObject(wrappedValue: s)
+    }
+
+    var fallback: Fallback { Fallback(name: trimmed(st.text), run: trimmed(st.text2)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(isNew ? "添加没搜到时的一项" : "编辑没搜到时的一项").font(.headline)
+            Form {
+                TextField("名字", text: $st.text, prompt: Text("GitHub 搜"))
+                TextField("命令", text: $st.text2, prompt: Text("gh {q}"))
+            }
+            .formStyle(.columns)
+            Text("名字显示在列表里，后面跟着你打的字。命令和在面板里打的一样，{q} 换成你打的字；没写 {q} 就接在命令后面。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SheetFooter(problem: fallback.problem, showProblem: !isNew || !(st.text + st.text2).isEmpty,
+                        close: close, save: { save(fallback) }) { EmptyView() }
+        }
+    }
+}

@@ -101,26 +101,43 @@ public final class Engine: @unchecked Sendable {
         }
     }
 
+    /// 没搜到 app 时底下给的几项。命令是网页搜索就直接打开网址，别的就把命令填进输入框接着搜
     func fallbacks(for q: Query) -> [Item] {
-        var out: [Item] = []
-        for f in config.fallbacks {
-            switch f {
-            case "files" where config.isEnabled("files"):
-                out.append(Item(id: "fallback:files", kind: .fallback, title: "用 \(config.filesPrefix) 搜「\(q.text)」",
-                                subtitle: "搜文件、文件夹、仓库", icon: .symbol("doc.text.magnifyingglass"),
-                                payload: .route(mode: .files, query: config.filesPrefix + " " + q.text)))
-            case "entries" where config.isEnabled("entries"):
-                out.append(Item(id: "fallback:entries", kind: .fallback, title: "用 \(config.entriesPrefix) 搜「\(q.text)」",
-                                subtitle: "搜自己的条目", icon: .symbol("key"),
-                                payload: .route(mode: .entries, query: config.entriesPrefix + " " + q.text)))
-            default:
-                if let e = config.web.first(where: { $0.prefix == f }) {
-                    out.append(Item(id: "fallback:web:\(e.prefix)", kind: .fallback, title: "用\(e.name)搜「\(q.text)」",
-                                    subtitle: e.prefix + " " + q.text, icon: .symbol("globe"),
-                                    payload: .url(WebProvider.url(e, q.text))))
-                }
+        config.fallbacks.enumerated().compactMap { i, f in
+            let text = f.command(q.text)
+            let parsed = QueryParser.parse(text, config: config)
+            guard config.isEnabled(Self.feature(parsed.mode)) else { return nil }
+            let title = "\(f.name)「\(q.text)」"
+            if parsed.mode == .web, let e = config.web.first(where: { text.hasPrefix($0.prefix + " ") }) {
+                return Item(id: "fallback:\(i)", kind: .fallback, title: title, subtitle: text, icon: .symbol("globe"),
+                            payload: .url(WebProvider.url(e, parsed.text)))
             }
+            return Item(id: "fallback:\(i)", kind: .fallback, title: title, subtitle: text, icon: .symbol(Self.symbol(parsed.mode)),
+                        payload: .route(mode: parsed.mode, query: text))
         }
-        return out
+    }
+
+    static func feature(_ m: Mode) -> String {
+        switch m {
+        case .apps: return "apps"
+        case .files, .browse: return "files"
+        case .entries: return "entries"
+        case .clipboard: return "clipboard"
+        case .web: return "web"
+        case .shell: return "shell"
+        case .process: return "process"
+        }
+    }
+
+    static func symbol(_ m: Mode) -> String {
+        switch m {
+        case .files, .browse: return "doc.text.magnifyingglass"
+        case .entries: return "key"
+        case .shell: return "terminal"
+        case .process: return "network"
+        case .clipboard: return "doc.on.clipboard"
+        case .web: return "globe"
+        case .apps: return "magnifyingglass"
+        }
     }
 }
