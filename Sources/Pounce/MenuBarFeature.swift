@@ -23,8 +23,8 @@ final class MenuBarFeature: NSObject, ObservableObject {
     private var toggle: NSStatusItem?
     /// 拖图标时才出现，和「•••」一起拼成「•›  ‹•」；平时宽 0
     private var marker: NSStatusItem?
-    /// 正在替用户摆分开用的那一半（自己发的 ⌘ 拖动不算用户拖的）
-    private var placing = false
+    /// 正在替用户挪菜单栏图标（自己发的 ⌘ 拖动不算用户拖的）
+    private(set) var placing = false
     private var cmdDragMonitor: Any?
     /// 按住 ⌘ 按下鼠标时按着的那个图标（查找在后台跑）
     private var dragStart: Task<BarEntry?, Never>?
@@ -234,15 +234,15 @@ final class MenuBarFeature: NSObject, ObservableObject {
     }
 
     private static func splitImage(left: Bool) -> NSImage {
-        let img = NSImage(size: NSSize(width: 18, height: 20), flipped: false) { r in
+        let img = NSImage(size: NSSize(width: 12, height: 20), flipped: false) { r in
             NSColor.black.set()
-            NSBezierPath(ovalIn: NSRect(x: left ? 1 : 12, y: r.midY - 2.5, width: 5, height: 5)).fill()
-            let tip: CGFloat = left ? 16 : 2, back: CGFloat = left ? -5 : 5
+            NSBezierPath(ovalIn: NSRect(x: left ? 1 : 7.5, y: r.midY - 1.75, width: 3.5, height: 3.5)).fill()
+            let tip: CGFloat = left ? 10.5 : 1.5, back: CGFloat = left ? -3 : 3
             let p = NSBezierPath()
-            p.move(to: NSPoint(x: tip + back, y: r.midY + 6))
+            p.move(to: NSPoint(x: tip + back, y: r.midY + 3.5))
             p.line(to: NSPoint(x: tip, y: r.midY))
-            p.line(to: NSPoint(x: tip + back, y: r.midY - 6))
-            p.lineWidth = 2
+            p.line(to: NSPoint(x: tip + back, y: r.midY - 3.5))
+            p.lineWidth = 1.3
             p.lineCapStyle = .round
             p.lineJoinStyle = .round
             p.stroke()
@@ -294,8 +294,25 @@ final class MenuBarFeature: NSObject, ObservableObject {
 
     // MARK: 名单
 
-    /// 换名单。拿出来的图标只是放行，出现在哪由系统决定
-    func setHidden(_ list: [MenuBarHiding.Item]) { commitHidden(list) }
+    /// 换名单。拿出来的图标要是出现在「•••」左边，挪到右边
+    func setHidden(_ list: [MenuBarHiding.Item]) {
+        let removed = hidden.filter { !list.contains($0) }
+        commitHidden(list)
+        guard !removed.isEmpty else { return }
+        Task { for item in shownIn(removed) { await placeRight(item) } }
+    }
+
+    /// 系统只让按住 ⌘ 拖着挪，所以这里替用户拖一下，拖完鼠标回原处
+    private func placeRight(_ item: MenuBarHiding.Item) async {
+        try? await Task.sleep(nanoseconds: 200_000_000)   // 藏着时系统报的位置是旧的，等它重排
+        guard let element = await Self.settled(item), let dots = await Self.onSelf().dots else { return }
+        let f = MenuBarAX.frame(element)
+        guard f.width > 0, f.midX < dots.midX else { return }
+        placing = true
+        await Task.detached { Self.commandDrag(from: CGPoint(x: f.midX, y: f.midY), to: CGPoint(x: dots.maxX + 3, y: f.midY)) }.value
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        placing = false
+    }
 
     /// ⌘ 拖完了：拖的那个图标停在「•••」左边就藏进下沉框。只看这一个，别的不动
     private func hideDropped(_ start: Task<BarEntry?, Never>) async {
@@ -660,7 +677,7 @@ private final class DrawerPanel: NSObject {
         // 点外面或按 Esc 收起（框里的点击是 Pounce 自己的，全局监听收不到）
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
             MainActor.assumeIsolated {
-                guard let self, e.type != .keyDown || e.keyCode == 53 else { return }
+                guard let self, !self.owner.placing, e.type != .keyDown || e.keyCode == 53 else { return }
                 // 点的是开关自己：交给开关抬起时去关（按多久、手指挪一点都没关系）
                 if e.type != .keyDown, let f = self.owner.toggleFrame, f.contains(NSEvent.mouseLocation) { return }
                 self.close()
