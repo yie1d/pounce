@@ -768,12 +768,12 @@ private final class HoverButton: NSButton {
     }
 }
 
-/// 鼠标停在下沉框图标上时，下面显示的名字
+/// 鼠标停在图标上时，下面显示的说明
 @MainActor
-private final class NameTip {
+final class NameTip {
     private var panel: NSPanel?
 
-    func show(_ text: String, under v: NSView) {
+    func show(_ text: String, under v: NSView, maxWidth: CGFloat? = nil) {
         guard let win = v.window else { return }
         let p = panel ?? {
             let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -785,10 +785,21 @@ private final class NameTip {
             return p
         }()
         panel = p
-        let l = NSTextField(labelWithString: text)
-        l.font = .systemFont(ofSize: 12)
-        l.textColor = .labelColor
-        l.sizeToFit()
+        let l: NSTextField
+        if let maxWidth {
+            l = NSTextField(wrappingLabelWithString: text)
+            l.font = .systemFont(ofSize: 12)
+            l.textColor = .labelColor
+            let attrs: [NSAttributedString.Key: Any] = [.font: l.font!]
+            let r = (text as NSString).boundingRect(with: NSSize(width: maxWidth, height: 1000),
+                                                     options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs)
+            l.frame.size = NSSize(width: ceil(r.width), height: ceil(r.height))
+        } else {
+            l = NSTextField(labelWithString: text)
+            l.font = .systemFont(ofSize: 12)
+            l.textColor = .labelColor
+            l.sizeToFit()
+        }
         let size = NSSize(width: l.frame.width + 12, height: l.frame.height + 6)
         l.frame.origin = NSPoint(x: 6, y: 3)
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
@@ -799,7 +810,11 @@ private final class NameTip {
         bg.addSubview(l)
         p.contentView = bg
         let r = win.convertToScreen(v.convert(v.bounds, to: nil))
-        p.setFrame(NSRect(x: r.midX - size.width / 2, y: r.minY - size.height - 4, width: size.width, height: size.height), display: true)
+        let screen = NSScreen.screens.first { $0.visibleFrame.intersects(r) }?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
+        let x = min(max(r.midX - size.width / 2, screen.minX + 4), screen.maxX - size.width - 4)
+        let below = r.minY - size.height - 4
+        let y = below >= screen.minY ? below : r.maxY + 4
+        p.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         p.orderFrontRegardless()
     }
 

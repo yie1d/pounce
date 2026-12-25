@@ -5,25 +5,39 @@ import PounceCore
 
 // 设置页用到的小控件
 
-/// 原生问号。SwiftUI 的 `.help` 放在 Toggle 标签里收不到独立悬停。
+/// 原生问号。自己画提示，不走 Toggle 里失效的系统 toolTip。
 struct HelpTip: NSViewRepresentable {
     let text: String
 
-    func makeNSView(context: Context) -> NSImageView {
-        let view = NSImageView()
-        view.image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: text)
-        view.image?.isTemplate = true
-        view.contentTintColor = .secondaryLabelColor
-        view.imageScaling = .scaleProportionallyUpOrDown
-        view.toolTip = text
-        view.setAccessibilityLabel(text)
-        return view
+    func makeNSView(context: Context) -> HelpTipImageView { HelpTipImageView(text: text) }
+    func updateNSView(_ view: HelpTipImageView, context: Context) { view.text = text }
+}
+
+@MainActor
+final class HelpTipImageView: NSImageView {
+    var text: String
+    private let tip = NameTip()
+
+    init(text: String) {
+        self.text = text
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: text)
+        image?.isTemplate = true
+        contentTintColor = .secondaryLabelColor
+        imageScaling = .scaleProportionallyUpOrDown
+        setAccessibilityLabel(text)
     }
 
-    func updateNSView(_ view: NSImageView, context: Context) {
-        view.toolTip = text
-        view.setAccessibilityLabel(text)
+    required init?(coder: NSCoder) { nil }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
+
+    override func mouseEntered(with event: NSEvent) { tip.show(text, under: self, maxWidth: 320) }
+    override func mouseExited(with event: NSEvent) { tip.hide() }
 }
 
 // 注意：本机只有 Command Line Tools，没有 SwiftUIMacros 插件，@State（宏）编译不过。
