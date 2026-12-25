@@ -124,10 +124,9 @@ final class MenuBarFeature: NSObject, ObservableObject {
             let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             MainActor.assumeIsolated {
                 self?.applyRestriction()
-                // 新开的 app 过一会儿才把图标放上菜单栏，隔几次再问
                 guard let pid else { return }
-                for d in [1.0, 3.0, 10.0] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { self?.refreshBarPids(only: pid) }
+                for delay in [1.0, 3.0, 10.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.refreshBarPids(only: pid) }
                 }
             }
         }
@@ -526,6 +525,9 @@ private final class DrawerPanel: NSObject {
     unowned let owner: MenuBarFeature
     private var panel: NSPanel?
     private var monitor: Any?
+    /// 只在框开着时检查 app 启停；名单没变就不重画
+    private var runtimeTimer: Timer?
+    private var shownKeys: [String] = []
     private var items: [MenuBarHiding.Item] = []
 
     private let tip = NameTip()
@@ -544,6 +546,7 @@ private final class DrawerPanel: NSObject {
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         tip.hide()
         self.items = items
+        shownKeys = items.map(\.key)
         buttons = []
         lastOpen = (perRow, anchor)
         // 照 Thaw 的下沉框：格子 30 点、几乎不留空，四周 6 点。
@@ -618,6 +621,7 @@ private final class DrawerPanel: NSObject {
         p.setFrame(NSRect(x: x, y: vf.maxY - size.height - 4, width: size.width, height: size.height), display: true)
         p.orderFrontRegardless()
         owner.updateToggle(open: true)
+        startRuntimeRefresh()
         // 点外面或按 Esc 收起（框里的点击是 Pounce 自己的，全局监听收不到）
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
             MainActor.assumeIsolated {
@@ -629,7 +633,22 @@ private final class DrawerPanel: NSObject {
         }
     }
 
+    private func startRuntimeRefresh() {
+        guard runtimeTimer == nil else { return }
+        runtimeTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isOpen else { return }
+                let visible = self.owner.shownInDrawer
+                guard visible.map(\.key) != self.shownKeys else { return }
+                self.open(items: visible, perRow: self.lastOpen.perRow, below: self.lastOpen.anchor)
+            }
+        }
+    }
+
     func close() {
+        runtimeTimer?.invalidate()
+        runtimeTimer = nil
+        shownKeys = []
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         tip.hide()
         ghost?.orderOut(nil)
