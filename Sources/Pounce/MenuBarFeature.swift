@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import ScreenCaptureKit
 import PounceCore
 
 /// 藏菜单栏图标（只在 macOS 27 上有），照 Thaw 的下沉框：
@@ -23,13 +22,9 @@ final class MenuBarFeature: NSObject, ObservableObject {
     private let bridge = AssessmentBridge()
     private var toggle: NSStatusItem?
     private var cmdDragMonitor: Any?
-    /// 正在替用户挪菜单栏图标（自己发的 ⌘ 拖动不算用户拖的）
-    private(set) var moving = false
-    /// 按住 ⌘ 按下鼠标时按着的那个图标，和一张按下前的菜单栏截图（松手后用来抠样子）
-    typealias BarSnapshot = (item: BarEntry?, shot: Shot?)
-    private var dragStart: Task<BarSnapshot, Never>?
+    /// 按住 ⌘ 按下鼠标时按着的那个图标（查找在后台跑）
+    private var dragStart: Task<BarEntry?, Never>?
     private var barPids = Set<pid_t>()
-    private var cmdShot: (task: Task<Shot?, Never>, at: Date)?
     private var config = Config()
     private var launchObserver: NSObjectProtocol?
     private var hoverMonitor: Any?
@@ -77,16 +72,11 @@ final class MenuBarFeature: NSObject, ObservableObject {
         t.isVisible = true
         toggle = t
         // 只看在菜单栏上按住 ⌘ 的拖动：按下时记下按着谁，松手后它在「•••」左边就藏进下沉框
-        cmdDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .flagsChanged]) { [weak self] e in
+        cmdDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] e in
             let type = e.type, cmd = e.modifierFlags.contains(.command)
             MainActor.assumeIsolated {
-                guard let self, !self.moving else { return }
+                guard let self else { return }
                 switch type {
-                case .flagsChanged:
-                    // 一按下鼠标，系统就把图标拎起来了，那时拍不到它。所以鼠标在菜单栏上、刚按下 ⌘ 时先拍一张
-                    guard cmd, Self.overMenuBar(NSEvent.mouseLocation) else { return }
-                    let m = NSEvent.mouseLocation
-                    self.cmdShot = (Task { await Self.menubarShot(at: CGPoint(x: m.x, y: 5)) }, Date())
                 case .leftMouseDown:
                     self.dragStart = nil
                     guard cmd, Self.overMenuBar(NSEvent.mouseLocation) else { return }
@@ -94,10 +84,8 @@ final class MenuBarFeature: NSObject, ObservableObject {
                     let at = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
                     // 藏着的图标系统也给它留着位置，会和看得见的叠在一起，不能算按住的
                     let hiddenNow = Set(self.hidden)
-                    let early = self.cmdShot.flatMap { Date().timeIntervalSince($0.at) < 10 ? $0.task : nil }
                     self.dragStart = Task {
-                        let hit = await Self.onBar(pids: nil).first { $0.entry.frame.contains(at) && !hiddenNow.contains($0.item) }
-                        return (hit, await early?.value)
+                        await Self.onBar(pids: nil).first { $0.entry.frame.contains(at) && !hiddenNow.contains($0.item) }
                     }
                 default:
                     guard let start = self.dragStart else { return }
@@ -130,7 +118,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
         if let t = toggle { NSStatusBar.system.removeStatusItem(t); toggle = nil }
         if let m = cmdDragMonitor { NSEvent.removeMonitor(m); cmdDragMonitor = nil }
         dragStart = nil
-        cmdShot = nil
         revealing = nil
     }
 
@@ -207,23 +194,12 @@ final class MenuBarFeature: NSObject, ObservableObject {
 
     // MARK: 名单
 
-    /// 换名单。拿出来的图标放回菜单栏时，放到 dropX（屏幕 x）那里；没给就放在「•••」右边
-    func setHidden(_ list: [MenuBarHiding.Item], dropX: CGFloat? = nil, placed: (() -> Void)? = nil) {
-        // 新放进下沉框的，藏起来之前先把它在菜单栏上的样子拍下来（下沉框里照这个显示）
-        let added = list.filter { !hidden.contains($0) }
-        let removed = hidden.filter { !list.contains($0) }
-        Task {
-            for i in added { await captureIcon(i) }
-            commitHidden(list)
-            for r in removed { await place(r, atX: dropX) }
-            placed?()
-        }
-    }
+    /// 换名单。拿出来的图标只是放行，出现在哪由系统决定
+    func setHidden(_ list: [MenuBarHiding.Item]) { commitHidden(list) }
 
     /// ⌘ 拖完了：拖的那个图标停在「•••」左边就藏进下沉框。只看这一个，别的不动
-    private func hideDropped(_ start: Task<BarSnapshot, Never>) async {
-        let before = await start.value
-        guard let hit = before.item, !hidden.contains(hit.item), hit.item != revealing else { return }
+    private func hideDropped(_ start: Task<BarEntry?, Never>) async {
+        guard let hit = await start.value, !hidden.contains(hit.item), hit.item != revealing else { return }
         // 系统放下图标后还会重排一下：连着两次读到一样才算排好
         var frame: CGRect?, dots: CGRect?, last = ""
         for _ in 0..<12 {
@@ -235,8 +211,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
             last = sig
         }
         guard let frame, let dots, MenuBarHiding.isDropFrame(frame, leftOf: dots) else { return }
-        // 样子用按 ⌘ 时拍的那张（拖之前的位置）；没拍到就先用 app 图标，下次点开它时再拍
-        if let shot = before.shot { store(hit.item, from: shot, frame: hit.entry.frame) }
         commitHidden(hidden + [hit.item])
     }
 
@@ -284,54 +258,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
         }.value
     }
 
-    /// 刚放回菜单栏的图标，挪到 x 那里（在「•••」左边、或没给 x，就放在「•••」右边）。
-    /// 系统只让用户按住 ⌘ 拖着挪，所以这里替用户拖一下，拖完鼠标回原处
-    private func place(_ item: MenuBarHiding.Item, atX x: CGFloat?) async {
-        // 藏着时系统报的位置可能和放回来后一样，看不出"回来了没有"：等重排完、连着两次读到一样
-        var shown: (CGRect, CGRect)?
-        for _ in 0..<15 {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            guard let (_, f) = await Self.waitShown(item), let d = await Self.dotsFrame() else { continue }
-            let same = shown.map { $0 == (f, d) } ?? false
-            shown = (f, d)
-            if same { break }
-        }
-        guard let (f, d) = shown else { return }
-        var target = x ?? d.maxX + 3
-        if target <= d.maxX { target = d.maxX + 3 }
-        // 已经在那儿了就不挪
-        if f.minX - 2 <= target && target <= f.maxX + 2 { return }
-        if target > f.maxX { target += 1 } else { target -= 1 }
-        moving = true
-        let from = CGPoint(x: f.midX, y: f.midY), to = CGPoint(x: target, y: f.midY)
-        await Task.detached { Self.commandDrag(from: from, to: to) }.value
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        moving = false
-    }
-
-    nonisolated private static func commandDrag(from a: CGPoint, to b: CGPoint) {
-        let back = CGEvent(source: nil)?.location ?? a
-        // 拖的这 0.2 秒里手上的鼠标先不跟着动，免得把这一下拖歪
-        CGAssociateMouseAndMouseCursorPosition(0)
-        let src = CGEventSource(stateID: .combinedSessionState)
-        func post(_ t: CGEventType, _ p: CGPoint) {
-            let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: .left)
-            e?.flags = .maskCommand
-            e?.post(tap: .cghidEventTap)
-        }
-        post(.mouseMoved, a); usleep(15_000)
-        post(.leftMouseDown, a); usleep(60_000)
-        for k in 1...6 {
-            let t = CGFloat(k) / 6
-            post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y)); usleep(10_000)
-        }
-        usleep(60_000)
-        post(.leftMouseUp, b); usleep(20_000)
-        CGWarpMouseCursorPosition(back)
-        CGAssociateMouseAndMouseCursorPosition(1)
-    }
-
-
     private func commitHidden(_ list: [MenuBarHiding.Item]) {
         var seen = Set<MenuBarHiding.Item>()
         hidden = list.filter { seen.insert($0).inserted && !($0 == .app(Bundle.main.bundleIdentifier ?? "")) }
@@ -364,8 +290,7 @@ final class MenuBarFeature: NSObject, ObservableObject {
         revealing = item
         applyRestriction()
         Task {
-            guard let (element, _) = await Self.waitShown(item) else { endReveal(item); return }
-            await captureIcon(item)   // 放回来了，顺手更新它的样子
+            guard let element = await Self.settled(item) else { endReveal(item); return }
             let pid = Self.pid(element)
             let menu = await Task.detached { Self.press(element) }.value
             if let menu {
@@ -487,94 +412,17 @@ final class MenuBarFeature: NSObject, ObservableObject {
         }
     }
 
-    /// 下沉框里显示的：拍到的菜单栏真实样子；没拍到就用 app 图标 / 系统图标
-    func drawerIcon(_ i: MenuBarHiding.Item) -> NSImage? {
-        if let c = captured[i.key] { return c }
-        if let img = NSImage(contentsOfFile: Self.iconFile(i)),
-           let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil), Self.hasInk(cg) {
-            let t = Self.trimmed(img); captured[i.key] = t; return t
+    /// 放回来后等重排完：藏着时系统报的位置是旧的，要连着两次读到一样才算数（不然会拍到别人）
+    nonisolated private static func settled(_ item: MenuBarHiding.Item) async -> AXUIElement? {
+        var last: CGRect?, element: AXUIElement?
+        for _ in 0..<10 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard let (e, f) = await waitShown(item) else { continue }
+            element = e
+            if f == last { break }
+            last = f
         }
-        return nil
-    }
-
-    private var captured: [String: NSImage] = [:]
-
-    private static func iconFile(_ i: MenuBarHiding.Item) -> String {
-        Paths.dataDir + "/menubar-icons/" + i.key.replacingOccurrences(of: "/", with: "_") + ".png"
-    }
-
-    /// 拍菜单栏上这个图标的样子（要「屏幕录制」权限，截图功能本来就要）。
-    /// 只拍系统画菜单栏的那个窗口（「Menubar」），背景是透明的，抠出这个图标那一块；
-    /// 被挤进系统「«」里的（好几个叠在一起）不拍，拍到的是「«」
-    private func captureIcon(_ i: MenuBarHiding.Item) async {
-        guard CGPreflightScreenCaptureAccess() else { return }
-        let f = await Task.detached(priority: .userInitiated) { Self.element(for: i).map(MenuBarAX.frame) }.value ?? .zero
-        guard f.width > 2, f.height > 2 else { return }
-        // 被挤进系统「«」里的会好几个叠在同一个位置，拍到的是「«」，不拍
-        let near = await Self.onBar(pids: barPids).filter { abs($0.entry.frame.minX - f.minX) < 4 && $0.entry.frame.width > 0 }
-        guard near.count <= 1, let shot = await Self.menubarShot(at: CGPoint(x: f.midX, y: f.midY)) else { return }
-        store(i, from: shot, frame: f)
-    }
-
-    /// 系统画菜单栏的那个窗口拍一张（背景透明）
-    struct Shot { let image: CGImage; let win: CGRect; let scale: CGFloat }
-
-    static func menubarShot(at p: CGPoint) async -> Shot? {
-        guard CGPreflightScreenCaptureAccess(),
-              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-              let win = content.windows.first(where: { $0.title == "Menubar" && $0.frame.contains(p) }) else { return nil }
-        let scale = NSScreen.screens.first { $0.frame.minX <= p.x && $0.frame.maxX >= p.x }?.backingScaleFactor ?? 2
-        let cfg = SCStreamConfiguration()
-        cfg.width = Int(win.frame.width * scale)
-        cfg.height = Int(win.frame.height * scale)
-        cfg.showsCursor = false
-        cfg.ignoreShadowsSingleWindow = true
-        guard let full = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: win), configuration: cfg) else { return nil }
-        return Shot(image: full, win: win.frame, scale: scale)
-    }
-
-    /// 从拍好的菜单栏里抠出 f 这一块，存成这个图标的样子
-    private func store(_ i: MenuBarHiding.Item, from shot: Shot, frame f: CGRect) {
-        let r = CGRect(x: (f.minX - shot.win.minX) * shot.scale, y: (f.minY - shot.win.minY) * shot.scale,
-                       width: f.width * shot.scale, height: f.height * shot.scale).integral
-        guard let cg = shot.image.cropping(to: r), Self.hasInk(cg) else { return }
-        captured[i.key] = Self.trimmed(NSImage(cgImage: cg, size: f.size))
-        let path = Self.iconFile(i)
-        Paths.ensure((path as NSString).deletingLastPathComponent)
-        if let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
-    }
-
-    /// 抠出来的这块有没有画东西（拍的时候图标被拎走了就是空的）
-    static func hasInk(_ cg: CGImage) -> Bool {
-        let px = rgba(cg)
-        return stride(from: 3, to: px.count, by: 4).contains { px[$0] > 24 }
-    }
-
-    /// 图片的像素（RGBA，每个 1 字节，第 0 行在上面）
-    static func rgba(_ cg: CGImage) -> [UInt8] {
-        let w = cg.width, h = cg.height
-        var px = [UInt8](repeating: 0, count: w * h * 4)
-        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return px
-    }
-
-    /// 去掉四周透明的边，只留图形本身（各家图标留的空白不一样，不去掉大小就对不齐）
-    static func trimmed(_ img: NSImage) -> NSImage {
-        guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return img }
-        let w = cg.width, h = cg.height
-        let px = rgba(cg)
-        guard !px.isEmpty else { return img }
-        var minX = w, minY = h, maxX = -1, maxY = -1
-        for y in 0..<h { for x in 0..<w where px[(y * w + x) * 4 + 3] > 24 {
-            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-        } }
-        guard maxX >= minX, maxY >= minY else { return img }
-        // 内存里第 0 行在上面
-        guard let cut = cg.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)) else { return img }
-        let k = CGFloat(w) / max(img.size.width, 1)
-        return NSImage(cgImage: cut, size: NSSize(width: CGFloat(cut.width) / k, height: CGFloat(cut.height) / k))
+        return element
     }
 
     /// 等它出现在菜单栏上，在后台问，不卡界面
@@ -638,10 +486,9 @@ private final class DrawerPanel: NSObject {
         buttons = []
         lastOpen = (perRow, anchor)
         // 照 Thaw 的下沉框：格子 30 点、几乎不留空，四周 6 点。
-        // 图形按 15 点高放；app 图标自带透明边和圆角底，放 18 点看着才一样大
-        let cell: CGFloat = 30, gap: CGFloat = 2, pad: CGFloat = 6, glyph: CGFloat = 15, appIcon: CGFloat = 18
+        // app 图标自带透明边和圆角底，放 20 点；系统图标是线条图形，放 15 点看着才一样大
+        let cell: CGFloat = 30, gap: CGFloat = 2, pad: CGFloat = 6, glyph: CGFloat = 15, appIcon: CGFloat = 20
         let rows = MenuBarHiding.rows(Array(items.indices), perRow: perRow)
-        var realIcons: [NSImage] = []
         let content: NSView
         let size: NSSize
         if items.isEmpty {
@@ -660,18 +507,9 @@ private final class DrawerPanel: NSObject {
             for (r, row) in rows.enumerated() {
                 for (c, idx) in row.enumerated() {
                     let it = items[idx]
-                    let real = owner.drawerIcon(it)
-                    if let real { realIcons.append(real) }
-                    let img = ((real ?? owner.icon(it))?.copy() as? NSImage) ?? NSImage()
-                    if real != nil {
-                        // 拍到的菜单栏样子（已去掉透明边）：都缩放到一样高，太宽的按宽算
-                        let k = min(glyph / max(img.size.height, 1), (cell - 4) / max(img.size.width, 1), 1.25)
-                        img.size = NSSize(width: img.size.width * k, height: img.size.height * k)
-                    } else if case .system = it {
-                        img.size = NSSize(width: glyph, height: glyph)
-                    } else {
-                        img.size = NSSize(width: appIcon, height: appIcon)
-                    }
+                    let img = (owner.icon(it)?.copy() as? NSImage) ?? NSImage()
+                    if case .system = it { img.size = NSSize(width: glyph, height: glyph) }
+                    else { img.size = NSSize(width: appIcon, height: appIcon) }
                     let b = HoverButton(image: img, target: self, action: #selector(tapped(_:)))
                     b.tag = idx
                     b.isBordered = false
@@ -706,8 +544,6 @@ private final class DrawerPanel: NSObject {
         }()
         panel = p
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        // 拍到的是菜单栏上的样子：菜单栏是浅色（深色字）就用浅色框，不然看不清
-        bg.appearance = NSAppearance(named: Self.darkGlyphs(realIcons) ? .aqua : .darkAqua)
         bg.material = .menu
         bg.state = .active
         bg.wantsLayer = true
@@ -724,8 +560,7 @@ private final class DrawerPanel: NSObject {
         // 点外面或按 Esc 收起（框里的点击是 Pounce 自己的，全局监听收不到）
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
             MainActor.assumeIsolated {
-                // 替用户挪图标时发的点击不算
-                guard let self, !self.owner.moving, e.type != .keyDown || e.keyCode == 53 else { return }
+                guard let self, e.type != .keyDown || e.keyCode == 53 else { return }
                 // 点的是开关自己：交给开关抬起时去关（按多久、手指挪一点都没关系）
                 if e.type != .keyDown, let f = self.owner.toggleFrame, f.contains(NSEvent.mouseLocation) { return }
                 self.close()
@@ -797,8 +632,8 @@ private final class DrawerPanel: NSObject {
             }
             guard MenuBarFeature.overMenuBar(m) else { ghost?.orderOut(nil); return }
             let rest = owner.hidden.filter { $0 != item }
-            // 半透明图标先停在松手的地方，等真图标挪过来再收掉，看着就是直接放下了
-            owner.setHidden(rest, dropX: m.x) { [weak self] in self?.ghost?.orderOut(nil) }
+            ghost?.orderOut(nil)
+            owner.setHidden(rest)
             // 框还开着，剩下的图标重新排一次
             open(items: items.filter { $0 != item }, perRow: lastOpen.perRow, below: lastOpen.anchor)
         }
@@ -812,19 +647,6 @@ private final class DrawerPanel: NSObject {
             hypot(a.frame.midX - local.x, a.frame.midY - local.y) < hypot(b.frame.midX - local.x, b.frame.midY - local.y)
         }
         return near === me ? nil : near
-    }
-
-    /// 拍到的图标里，不透明的像素平均是深色吗
-    private static func darkGlyphs(_ imgs: [NSImage]) -> Bool {
-        var sum = 0, n = 0
-        for img in imgs.prefix(6) {
-            guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
-            let px = MenuBarFeature.rgba(cg)
-            for k in stride(from: 0, to: px.count, by: 4) where px[k + 3] > 128 {
-                sum += (Int(px[k]) + Int(px[k + 1]) + Int(px[k + 2])) * 255 / (3 * Int(px[k + 3])); n += 1
-            }
-        }
-        return n > 0 ? sum / n < 128 : false
     }
 
     @objc private func tapped(_ b: NSButton) {
