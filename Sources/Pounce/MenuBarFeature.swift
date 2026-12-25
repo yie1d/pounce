@@ -23,8 +23,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
     private var toggle: NSStatusItem?
     /// 拖图标时才出现，和「•••」一起拼成「•›  ‹•」；平时宽 0
     private var marker: NSStatusItem?
-    /// 正在替用户挪菜单栏图标（自己发的 ⌘ 拖动不算用户拖的）
-    private(set) var placing = false
     private var cmdDragMonitor: Any?
     /// 按住 ⌘ 按下鼠标时按着的那个图标（查找在后台跑）
     private var dragStart: Task<BarEntry?, Never>?
@@ -86,7 +84,7 @@ final class MenuBarFeature: NSObject, ObservableObject {
         cmdDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] e in
             let type = e.type, cmd = e.modifierFlags.contains(.command)
             MainActor.assumeIsolated {
-                guard let self, !self.placing else { return }
+                guard let self else { return }
                 switch type {
                 case .leftMouseDown:
                     self.dragStart = nil
@@ -112,7 +110,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
             }
         }
         refreshBarPids(only: nil)
-        Task { await placeMarker() }
         launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
             // 新开的 app 不在名单里会被系统藏掉；补进去
@@ -187,21 +184,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
         }
     }
 
-    /// 那一半要紧挨在「•••」左边。系统只让按住 ⌘ 拖着挪，所以不挨着时替用户拖一次，之后系统会记住
-    private func placeMarker() async {
-        try? await Task.sleep(nanoseconds: 1_000_000_000)   // 等菜单栏排好
-        guard marker != nil, dragStart == nil else { return }
-        showMarkers(true)
-        defer { showMarkers(false) }
-        try? await Task.sleep(nanoseconds: 400_000_000)
-        let found = await Self.onSelf()
-        guard let m = found.marker, let d = found.dots, m.width > 4, d.width > 0, abs(d.minX - m.maxX) > 6 else { return }
-        placing = true
-        await Task.detached { Self.commandDrag(from: CGPoint(x: m.midX, y: m.midY), to: CGPoint(x: d.minX + 3, y: d.midY)) }.value
-        try? await Task.sleep(nanoseconds: 400_000_000)
-        placing = false
-    }
-
     /// 「•••」和另一半现在在菜单栏上的位置（辅助功能坐标）
     nonisolated private static func onSelf() async -> (marker: CGRect?, dots: CGRect?) {
         await Task.detached(priority: .userInitiated) {
@@ -209,28 +191,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
             let f = { (id: String) in mine.first { $0.ident == id }?.frame }
             return (f("com.yie1d.pounce.menubar.sep"), f("com.yie1d.pounce.menubar"))
         }.value
-    }
-
-    nonisolated private static func commandDrag(from a: CGPoint, to b: CGPoint) {
-        let back = CGEvent(source: nil)?.location ?? a
-        // 拖的这 0.2 秒里手上的鼠标先不跟着动，免得把这一下拖歪
-        CGAssociateMouseAndMouseCursorPosition(0)
-        let src = CGEventSource(stateID: .combinedSessionState)
-        func post(_ t: CGEventType, _ p: CGPoint) {
-            let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: .left)
-            e?.flags = .maskCommand
-            e?.post(tap: .cghidEventTap)
-        }
-        post(.mouseMoved, a); usleep(15_000)
-        post(.leftMouseDown, a); usleep(60_000)
-        for k in 1...6 {
-            let t = CGFloat(k) / 6
-            post(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y)); usleep(10_000)
-        }
-        usleep(60_000)
-        post(.leftMouseUp, b); usleep(20_000)
-        CGWarpMouseCursorPosition(back)
-        CGAssociateMouseAndMouseCursorPosition(1)
     }
 
     private static func splitImage(left: Bool) -> NSImage {
@@ -294,25 +254,8 @@ final class MenuBarFeature: NSObject, ObservableObject {
 
     // MARK: 名单
 
-    /// 换名单。拿出来的图标要是出现在「•••」左边，挪到右边
-    func setHidden(_ list: [MenuBarHiding.Item]) {
-        let removed = hidden.filter { !list.contains($0) }
-        commitHidden(list)
-        guard !removed.isEmpty else { return }
-        Task { for item in shownIn(removed) { await placeRight(item) } }
-    }
-
-    /// 系统只让按住 ⌘ 拖着挪，所以这里替用户拖一下，拖完鼠标回原处
-    private func placeRight(_ item: MenuBarHiding.Item) async {
-        try? await Task.sleep(nanoseconds: 200_000_000)   // 藏着时系统报的位置是旧的，等它重排
-        guard let element = await Self.settled(item), let dots = await Self.onSelf().dots else { return }
-        let f = MenuBarAX.frame(element)
-        guard f.width > 0, f.midX < dots.midX else { return }
-        placing = true
-        await Task.detached { Self.commandDrag(from: CGPoint(x: f.midX, y: f.midY), to: CGPoint(x: dots.maxX + 3, y: f.midY)) }.value
-        try? await Task.sleep(nanoseconds: 200_000_000)
-        placing = false
-    }
+    /// 换名单。拿出来的图标只是放行，出现在哪由系统决定
+    func setHidden(_ list: [MenuBarHiding.Item]) { commitHidden(list) }
 
     /// ⌘ 拖完了：拖的那个图标停在「•••」左边就藏进下沉框。只看这一个，别的不动
     private func hideDropped(_ start: Task<BarEntry?, Never>) async {
@@ -677,7 +620,7 @@ private final class DrawerPanel: NSObject {
         // 点外面或按 Esc 收起（框里的点击是 Pounce 自己的，全局监听收不到）
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
             MainActor.assumeIsolated {
-                guard let self, !self.owner.placing, e.type != .keyDown || e.keyCode == 53 else { return }
+                guard let self, e.type != .keyDown || e.keyCode == 53 else { return }
                 // 点的是开关自己：交给开关抬起时去关（按多久、手指挪一点都没关系）
                 if e.type != .keyDown, let f = self.owner.toggleFrame, f.contains(NSEvent.mouseLocation) { return }
                 self.close()
