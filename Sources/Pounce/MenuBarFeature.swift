@@ -78,9 +78,9 @@ final class MenuBarFeature: NSObject, ObservableObject {
         m.autosaveName = "com.yie1d.pounce.menubar.sep"
         m.button?.setAccessibilityIdentifier("com.yie1d.pounce.menubar.sep")
         m.button?.setAccessibilityLabel("收起位置")
-        m.isVisible = true
+        m.isVisible = false   // 宽 0 也会占一格间距，平时整个拿掉
         marker = m
-        // 只看在菜单栏上按住 ⌘ 的拖动：按下时记下按着谁，松手后它在「•••」左边就藏进下沉框
+        // 只看在菜单栏上按住 ⌘ 的拖动：按下时记下按着谁，松手后它停在两个箭头中间就藏进下沉框
         cmdDragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] e in
             let type = e.type, cmd = e.modifierFlags.contains(.command)
             MainActor.assumeIsolated {
@@ -93,8 +93,16 @@ final class MenuBarFeature: NSObject, ObservableObject {
                     let at = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
                     // 藏着的图标系统也给它留着位置，会和看得见的叠在一起，不能算按住的
                     let hiddenNow = Set(self.hidden)
+                    let pids = self.barPids
                     self.dragStart = Task {
-                        let hit = await Self.onBar(pids: nil).first { $0.entry.frame.contains(at) && !hiddenNow.contains($0.item) }
+                        // 先只问记下的那十几个 app（几毫秒）；全部问一遍要几百毫秒，箭头会出来得太晚
+                        let under = { (e: BarEntry) in e.entry.frame.contains(at) && !hiddenNow.contains(e.item) }
+                        var hit = await Self.onBar(pids: pids).first(where: under)
+                        if hit == nil {
+                            let all = await Self.onBar(pids: nil)
+                            self.barPids = Set(all.map(\.pid))
+                            hit = all.first(where: under)
+                        }
                         // 认出按着谁以后再让三个点分开：先分开的话，左边的图标会挪位置，认错人
                         if self.dragStart != nil { self.showMarkers(true) }
                         return hit
@@ -168,8 +176,9 @@ final class MenuBarFeature: NSObject, ObservableObject {
     /// 和 Thaw 一样：下沉框收着是实心三点，打开时是空心三点
     func updateToggle(open: Bool) { toggle?.button?.image = Self.dotsImage(open: open) }
 
-    /// 拖图标时三个点分开成「•›」和「‹•」，图标放到中间（或更左边）就收起
+    /// 拖图标时三个点分开成「•›」和「‹•」，图标放到两个箭头中间就收起
     private func showMarkers(_ on: Bool) {
+        marker?.isVisible = on
         marker?.length = on ? NSStatusItem.variableLength : 0
         marker?.button?.image = on ? Self.splitImage(left: true) : nil
         toggle?.button?.image = on ? Self.splitImage(left: false) : Self.dotsImage(open: drawer.isOpen)
@@ -223,15 +232,6 @@ final class MenuBarFeature: NSObject, ObservableObject {
     /// 开关在屏幕上的位置（Cocoa 坐标）
     var toggleFrame: NSRect? { toggle?.button?.window?.frame }
 
-    /// 「•••」现在在菜单栏上的位置（只用 x）。
-    /// macOS 27 上状态栏图标的 window.frame 不跟着重排更新，会停在旧位置，所以问辅助功能
-    nonisolated static func dotsFrame() async -> CGRect? {
-        await Task.detached(priority: .userInitiated) {
-            MenuBarAX.items(pid: ProcessInfo.processInfo.processIdentifier)
-                .first { $0.ident == "com.yie1d.pounce.menubar" }?.frame
-        }.value
-    }
-
     private static func dotsImage(open: Bool) -> NSImage {
         // 和 Thaw 的三点一样大：20×20 点里三个 5 点的圆，圆心在 2.5 / 10 / 17.5；空心的线宽 1 点
         let img = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { r in
@@ -257,20 +257,21 @@ final class MenuBarFeature: NSObject, ObservableObject {
     /// 换名单。拿出来的图标只是放行，出现在哪由系统决定
     func setHidden(_ list: [MenuBarHiding.Item]) { commitHidden(list) }
 
-    /// ⌘ 拖完了：拖的那个图标停在「•••」左边就藏进下沉框。只看这一个，别的不动
+    /// ⌘ 拖完了：拖的那个图标停在两个箭头中间才藏进下沉框。只看这一个，别的不动
     private func hideDropped(_ start: Task<BarEntry?, Never>) async {
         guard let hit = await start.value, !hidden.contains(hit.item), hit.item != revealing else { return }
         // 系统放下图标后还会重排一下：连着两次读到一样才算排好
-        var frame: CGRect?, dots: CGRect?, last = ""
+        var frame: CGRect?, marks: (marker: CGRect?, dots: CGRect?) = (nil, nil), last = ""
         for _ in 0..<12 {
             try? await Task.sleep(nanoseconds: 40_000_000)
             frame = await Self.onBar(pids: [hit.pid]).first { $0.item == hit.item }?.entry.frame
-            dots = await Self.dotsFrame()
-            let sig = "\(String(describing: frame)) \(String(describing: dots))"
+            marks = await Self.onSelf()
+            let sig = "\(String(describing: frame)) \(String(describing: marks))"
             if sig == last { break }
             last = sig
         }
-        guard let frame, let dots, MenuBarHiding.isDropFrame(frame, leftOf: dots) else { return }
+        guard let frame, let marker = marks.marker, let dots = marks.dots,
+              MenuBarHiding.isDropFrame(frame, between: marker, and: dots) else { return }
         commitHidden(hidden + [hit.item])
     }
 

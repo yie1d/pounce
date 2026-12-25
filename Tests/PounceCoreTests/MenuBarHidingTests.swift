@@ -25,11 +25,15 @@ import Testing
         #expect(H.systemID(axIdentifier: "com.apple.menuextra.clock") == nil)
     }
 
-    @Test func dropLeftOfDotsHides() {
-        let toggle = CGRect(x: 132, y: 0, width: 38, height: 24)
-        #expect(H.isDropFrame(CGRect(x: 96, y: 0, width: 36, height: 24), leftOf: toggle))
-        #expect(!H.isDropFrame(CGRect(x: 170, y: 0, width: 36, height: 24), leftOf: toggle))
-        #expect(!H.isDropFrame(.zero, leftOf: toggle))
+    @Test func dropBetweenArrowsHides() {
+        let marker = CGRect(x: 100, y: 0, width: 20, height: 24)
+        let toggle = CGRect(x: 156, y: 0, width: 20, height: 24)
+        let icon = CGRect(x: 120, y: 0, width: 36, height: 24)
+        #expect(H.isDropFrame(icon, between: marker, and: toggle))
+        #expect(H.isDropFrame(icon, between: toggle, and: marker), "两半左右反过来也行")
+        #expect(!H.isDropFrame(CGRect(x: 60, y: 0, width: 36, height: 24), between: marker, and: toggle))
+        #expect(!H.isDropFrame(CGRect(x: 180, y: 0, width: 36, height: 24), between: marker, and: toggle))
+        #expect(!H.isDropFrame(.zero, between: marker, and: toggle))
     }
 
     @Test func rowsWrap() {

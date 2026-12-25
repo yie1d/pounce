@@ -61,9 +61,9 @@ public enum MenuBarHiding {
         return (0...255).filter { !h.contains($0) }
     }
 
-    /// 图标松手后，中心是否在三个点中心的左边。
-    public static func isDropFrame(_ frame: CGRect, leftOf toggle: CGRect) -> Bool {
-        frame.width > 0 && frame.midX < toggle.midX
+    /// 图标松手后，中心是否在两个箭头中间（谁在左边都行）。
+    public static func isDropFrame(_ frame: CGRect, between a: CGRect, and b: CGRect) -> Bool {
+        frame.width > 0 && frame.midX > min(a.midX, b.midX) && frame.midX < max(a.midX, b.midX)
     }
 
     /// 下沉框排成几行：每行最多 perRow 个
