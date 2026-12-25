@@ -25,6 +25,13 @@ import Testing
         #expect(H.systemID(axIdentifier: "com.apple.menuextra.clock") == nil)
     }
 
+    @Test func dropLeftOfDotsHides() {
+        let toggle = CGRect(x: 132, y: 0, width: 38, height: 24)
+        #expect(H.isDropFrame(CGRect(x: 96, y: 0, width: 36, height: 24), leftOf: toggle))
+        #expect(!H.isDropFrame(CGRect(x: 170, y: 0, width: 36, height: 24), leftOf: toggle))
+        #expect(!H.isDropFrame(.zero, leftOf: toggle))
+    }
+
     @Test func rowsWrap() {
         #expect(H.rows(Array(1...10), perRow: 4) == [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10]])
         #expect(H.rows([Int](), perRow: 4).isEmpty)
