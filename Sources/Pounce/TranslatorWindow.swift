@@ -29,6 +29,8 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
     var pinned = false
     var heldForClipboard = false            // ⌘⇧V 开着剪贴板窗口时不收起
     var savedSourceRange: NSRange?
+    /// 正在读钥匙串：系统要密码的框会抢走焦点，这时不收起
+    var heldForKeychain = false
     /// 这次运行里用户拖到过的位置（左上角）。⌘⇧F 用它，没拖过就放鼠标旁边
     var draggedTopLeft: NSPoint?
     var programmaticMove = false
@@ -55,7 +57,7 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self, self.panel.isVisible, !self.pinned, !self.heldForClipboard else { return }
+                    guard let self, self.panel.isVisible, !self.pinned, !self.heldForClipboard, !self.heldForKeychain else { return }
                     if NSApp.keyWindow == nil { self.hide() }
                 }
             }
@@ -70,6 +72,21 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
         sourceBox.string = text
         present(.nearMouse)   // 不管长短都放鼠标旁边
         start()
+    }
+
+    /// 读 API Key。重装后第一次会弹系统的密码框（读的时候这里是卡住的），填完把小窗拿回来
+    private func readKey() -> String? {
+        heldForKeychain = true
+        let began = Date()
+        let key = feature.apiKey
+        guard Date().timeIntervalSince(began) > 0.3 else { heldForKeychain = false; return key }   // 没弹框
+        panel.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            heldForKeychain = false
+            if panel.isVisible { panel.makeKeyAndOrderFront(nil) }
+        }
+        return key
     }
 
     /// 没读到选中文字：展开原文框让用户自己输入
@@ -282,7 +299,7 @@ final class TranslatorWindow: NSObject, NSTextViewDelegate {
         let src = selected(sourcePopup)
         let target = currentTarget()
         let settings = feature.settings
-        let key = feature.apiKey
+        let key = readKey()
         providerLabel.stringValue = "\(settings.displayName) · 译成\(target.displayName)"
         spinner.startAnimation(nil)
         render(status: text.count > TranslateAPI.maxSourceChars ? "原文超过 \(TranslateAPI.maxSourceChars) 字，只翻前面部分…" : "正在翻译…")
