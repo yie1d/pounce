@@ -319,8 +319,8 @@ struct ToolsPage: View {
                     Toggle(isOn: Binding(get: { model.config.dockLockAutoSnap }, set: { v in model.update { $0.dockLockAutoSnap = v } })) {
                         HStack(spacing: 6) {
                             Text("Dock 跑走了自动拉回")
-                            Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
-                                .help("Dock 已经在别的屏上时，等鼠标停下半秒，把光标挪到内置屏底边一下，把 Dock 叫回来，再放回原处。")
+                            HelpTip(text: "Dock 已经在别的屏上时，等鼠标停下半秒，把光标挪到内置屏底边一下，把 Dock 叫回来，再放回原处。")
+                                .frame(width: 14, height: 14)
                         }
                     }
                     .padding(.leading, 20)
@@ -333,7 +333,7 @@ struct ToolsPage: View {
         Toggle(isOn: model.enabled(key)) {
             HStack(spacing: 6) {
                 Text(title)
-                Image(systemName: "questionmark.circle").foregroundStyle(.secondary).help(help)
+                HelpTip(text: help).frame(width: 14, height: 14)
             }
         }
     }

@@ -5,6 +5,27 @@ import PounceCore
 
 // 设置页用到的小控件
 
+/// 原生问号。SwiftUI 的 `.help` 放在 Toggle 标签里收不到独立悬停。
+struct HelpTip: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView()
+        view.image = NSImage(systemSymbolName: "questionmark.circle", accessibilityDescription: text)
+        view.image?.isTemplate = true
+        view.contentTintColor = .secondaryLabelColor
+        view.imageScaling = .scaleProportionallyUpOrDown
+        view.toolTip = text
+        view.setAccessibilityLabel(text)
+        return view
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {
+        view.toolTip = text
+        view.setAccessibilityLabel(text)
+    }
+}
+
 // 注意：本机只有 Command Line Tools，没有 SwiftUIMacros 插件，@State（宏）编译不过。
 // 视图自己的状态一律放进 ObservableObject，用 @StateObject 持有。
 
