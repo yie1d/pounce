@@ -234,10 +234,10 @@ final class MenuBarFeature: NSObject, ObservableObject {
     }
 
     private static func splitImage(left: Bool) -> NSImage {
-        let img = NSImage(size: NSSize(width: 12, height: 20), flipped: false) { r in
+        let img = NSImage(size: NSSize(width: 14, height: 20), flipped: false) { r in
             NSColor.black.set()
-            NSBezierPath(ovalIn: NSRect(x: left ? 1 : 7.5, y: r.midY - 1.75, width: 3.5, height: 3.5)).fill()
-            let tip: CGFloat = left ? 10.5 : 1.5, back: CGFloat = left ? -3 : 3
+            NSBezierPath(ovalIn: NSRect(x: left ? 0.5 : 8.5, y: r.midY - 2.5, width: 5, height: 5)   // 和三点的圆一样大).fill()
+            let tip: CGFloat = left ? 12.5 : 1.5, back: CGFloat = left ? -3 : 3
             let p = NSBezierPath()
             p.move(to: NSPoint(x: tip + back, y: r.midY + 3.5))
             p.line(to: NSPoint(x: tip, y: r.midY))
