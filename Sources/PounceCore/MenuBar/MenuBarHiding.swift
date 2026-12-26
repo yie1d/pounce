@@ -66,6 +66,21 @@ public enum MenuBarHiding {
         frame.width > 0 && frame.midX > min(a.midX, b.midX) && frame.midX < max(a.midX, b.midX)
     }
 
+    /// 系统时钟实际能点的范围比辅助功能报的宽：靠相邻图标一侧 6 点，靠屏幕边缘一侧 24 点。
+    public static func isClockClick(_ point: CGPoint, frame: CGRect, isLeftToRight: Bool = true) -> Bool {
+        let left = isLeftToRight ? 6.0 : 24.0
+        let right = isLeftToRight ? 24.0 : 6.0
+        return point.x >= frame.minX - left && point.x <= frame.maxX + right
+            && point.y >= frame.minY && point.y < frame.maxY
+    }
+
+    /// 重放时只点原来按下的位置；原位置已经不在时钟上才退到时钟中心。
+    public static func clockReplayPoint(original: CGPoint, frame: CGRect, isLeftToRight: Bool = true) -> CGPoint {
+        isClockClick(original, frame: frame, isLeftToRight: isLeftToRight)
+            ? original
+            : CGPoint(x: frame.midX, y: frame.midY)
+    }
+
     /// 下沉框排成几行：每行最多 perRow 个
     public static func rows<T>(_ items: [T], perRow: Int) -> [[T]] {
         let n = max(1, perRow)

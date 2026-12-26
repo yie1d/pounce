@@ -8,7 +8,8 @@ import PounceCore
 ///
 /// 藏的办法：交给系统一份「哪些能显示」的名单（借用 macOS 考试模式那套，和 Thaw、Stash、MenuBarHider 一样）。
 /// 只能按 app 藏；只认装在「应用程序」里的 app。Pounce 退出或崩溃，名单跟着失效，图标全部自己回来。
-/// 有名单时系统会挡住通知中心，所以鼠标停在时钟上时先撤掉名单，离开半秒后再交回去。
+/// 考试模式名单会让系统忽略时钟点击，所以 Pounce 认出用户点了时钟后，短暂撤掉名单，
+/// 在原位置重放同一次点击，再把名单交回去；光标不移动，也不会凭空点击。
 /// 平时不扫描、不截屏：只在开下沉框、点图标、开设置页、在菜单栏上按住 ⌘ 时读一次菜单栏，都在后台一起问。
 @MainActor
 final class MenuBarFeature: NSObject, ObservableObject {
@@ -29,10 +30,13 @@ final class MenuBarFeature: NSObject, ObservableObject {
     private var barPids = Set<pid_t>()
     private var config = Config()
     private var launchObserver: NSObjectProtocol?
-    private var hoverMonitor: Any?
-    private var clockRect: CGRect?
-    private var clockLifted = false
-    private var reapplyWork: DispatchWorkItem?
+    private var clockClickMonitor: Any?
+    /// 鼠标按下时正在后台确认的时钟位置；抬起后才重放，原点击不会和重放撞在一起
+    private var clockDown: Task<CGRect?, Never>?
+    private var clockBridgeBusy = false
+    private var clockBridgeGeneration = 0
+    /// 标记 Pounce 自己重放的点击，监听器看到后直接放过
+    private static let replayTag: Int64 = 0x504F_554E_4345
     /// 正临时放回菜单栏的那一个
     private var revealing: MenuBarHiding.Item?
     private lazy var drawer = DrawerPanel(owner: self)
@@ -134,7 +138,7 @@ final class MenuBarFeature: NSObject, ObservableObject {
 
     private func stop() {
         bridge.release()
-        stopHover()
+        stopClockBridge()
         drawer.close()
         if let o = launchObserver { NSWorkspace.shared.notificationCenter.removeObserver(o); launchObserver = nil }
         if let t = toggle { NSStatusBar.system.removeStatusItem(t); toggle = nil }
@@ -332,14 +336,14 @@ final class MenuBarFeature: NSObject, ObservableObject {
         guard toggle != nil else { return }
         var set = Set(hidden)
         if let r = revealing { set.remove(r) }
-        guard !set.isEmpty else { bridge.release(); stopHover(); problem = nil; return }
+        guard !set.isEmpty else { bridge.release(); stopClockBridge(); problem = nil; return }
         let running = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)
         let me = Bundle.main.bundleIdentifier ?? "com.yie1d.pounce"
         bridge.restrict(apps: MenuBarHiding.allowedApps(running: running, hidden: set, always: [me]),
                         systemItems: MenuBarHiding.allowedSystemItems(hidden: set)) { [weak self] err in
             self?.problem = err
         }
-        startHover()
+        startClockBridge()
     }
 
     // MARK: 点下沉框里的图标
@@ -405,52 +409,153 @@ final class MenuBarFeature: NSObject, ObservableObject {
 
     private static func pid(_ e: AXUIElement) -> pid_t { var p: pid_t = 0; AXUIElementGetPid(e, &p); return p }
 
-    // MARK: 时钟（有名单时系统挡住了通知中心）
+    // MARK: 时钟（考试模式会让系统忽略通知中心）
 
-    private func startHover() {
-        guard hoverMonitor == nil else { return }
-        if clockRect == nil { Task { clockRect = await Self.clockFrame() } }
-        hoverMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.hover() }
+    private func startClockBridge() {
+        guard clockClickMonitor == nil else { return }
+        clockClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            guard let cg = event.cgEvent else { return }
+            let type = event.type
+            let flags = event.modifierFlags
+            let location = cg.location
+            let tag = cg.getIntegerValueField(.eventSourceUserData)
+            DispatchQueue.main.async {
+                self?.handleClockEvent(type: type, flags: flags, location: location, tag: tag)
+            }
         }
     }
 
-    private func stopHover() {
-        if let m = hoverMonitor { NSEvent.removeMonitor(m); hoverMonitor = nil }
-        reapplyWork?.cancel()
-        clockLifted = false
+    private func stopClockBridge() {
+        if let monitor = clockClickMonitor { NSEvent.removeMonitor(monitor); clockClickMonitor = nil }
+        clockDown?.cancel()
+        clockDown = nil
+        clockBridgeGeneration += 1
+        clockBridgeBusy = false
     }
 
-    private func hover() {
-        guard let c = clockRect else { return }
-        let m = NSEvent.mouseLocation
-        // 鼠标离菜单栏远、时钟也没撤名单，什么都不用做（这个每动一下鼠标都会跑）
-        if !clockLifted, !Self.overMenuBar(m) { return }
-        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
-        if c.insetBy(dx: -2, dy: -2).contains(p) {
-            reapplyWork?.cancel()
-            if !clockLifted { clockLifted = true; bridge.release() }
-        } else if clockLifted, reapplyWork == nil || reapplyWork!.isCancelled {
-            let w = DispatchWorkItem { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.clockLifted = false
-                    self.reapplyWork = nil
-                    self.applyRestriction()
-                    Task { self.clockRect = await Self.clockFrame() ?? self.clockRect }
-                }
+    private func handleClockEvent(type: NSEvent.EventType, flags: NSEvent.ModifierFlags, location: CGPoint, tag: Int64) {
+        guard tag != Self.replayTag else { return }
+        switch type {
+        case .leftMouseDown:
+            clockDown?.cancel()
+            clockDown = nil
+            guard !clockBridgeBusy,
+                  flags.isDisjoint(with: [.command, .control]),
+                  Self.isInMenuBar(location) else { return }
+            let isLTR = NSApp.userInterfaceLayoutDirection == .leftToRight
+            clockDown = Task { await Self.clockFrame(at: location, isLeftToRight: isLTR) }
+        case .leftMouseUp:
+            guard let down = clockDown else { return }
+            clockDown = nil
+            let isLTR = NSApp.userInterfaceLayoutDirection == .leftToRight
+            Task {
+                let panelOpen = await Self.notificationCenterOpen()
+                guard let frame = await down.value,
+                      MenuBarHiding.isClockClick(location, frame: frame, isLeftToRight: isLTR),
+                      !panelOpen else { return }
+                replayClockClick(at: location, isLeftToRight: isLTR)
             }
-            reapplyWork = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+        default:
+            break
         }
     }
 
-    nonisolated private static func clockFrame() async -> CGRect? {
-        await Task.detached(priority: .utility) {
-            for a in NSWorkspace.shared.runningApplications where MenuBarHiding.sharedHosts.contains(a.bundleIdentifier ?? "") {
-                if let c = MenuBarAX.items(pid: a.processIdentifier).first(where: { $0.ident == "com.apple.menuextra.clock" }) { return c.frame }
+    /// 原点击已经被考试模式挡住。撤掉名单后，在同一点重放一次，再尽快把名单交回去。
+    private func replayClockClick(at original: CGPoint, isLeftToRight: Bool) {
+        guard !clockBridgeBusy else { return }
+        clockBridgeBusy = true
+        clockBridgeGeneration += 1
+        let generation = clockBridgeGeneration
+        Task {
+            var opened = await replayClockClickAttempt(at: original, isLeftToRight: isLeftToRight, restoreQuickly: true)
+            // 极少数时候 40ms 内系统还没接住。第二次保持撤名单，等面板出来再恢复。
+            if !opened, generation == clockBridgeGeneration {
+                opened = await replayClockClickAttempt(at: original, isLeftToRight: isLeftToRight, restoreQuickly: false)
             }
-            return nil
+            guard generation == clockBridgeGeneration else { return }
+            clockBridgeBusy = false
+            applyRestriction()
+            _ = opened
+        }
+    }
+
+    private func replayClockClickAttempt(at original: CGPoint, isLeftToRight: Bool, restoreQuickly: Bool) async -> Bool {
+        bridge.release()
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        guard !Task.isCancelled,
+              let frame = await Self.clockFrame(at: original, isLeftToRight: isLeftToRight) else { return false }
+        if await Self.notificationCenterOpen() { return true }
+        let point = MenuBarHiding.clockReplayPoint(original: original, frame: frame, isLeftToRight: isLeftToRight)
+        guard Self.postClockClick(at: point) else { return false }
+        if restoreQuickly {
+            try? await Task.sleep(nanoseconds: 40_000_000)
+            applyRestriction()
+        }
+        let opened = await Self.waitForNotificationCenter()
+        if !restoreQuickly { applyRestriction() }
+        return opened
+    }
+
+    private static func postClockClick(at point: CGPoint) -> Bool {
+        guard let source = CGEventSource(stateID: .privateState),
+              let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown,
+                                 mouseCursorPosition: point, mouseButton: .left),
+              let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
+                               mouseCursorPosition: point, mouseButton: .left) else { return false }
+        for event in [down, up] {
+            event.flags = []
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            event.setIntegerValueField(.eventSourceUserData, value: replayTag)
+        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return true
+    }
+
+    private static func waitForNotificationCenter() async -> Bool {
+        for _ in 0..<30 {
+            if await notificationCenterOpen() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return await notificationCenterOpen()
+    }
+
+    private static func notificationCenterOpen() async -> Bool {
+        let owners = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").map(\.processIdentifier))
+        let minimumHeight = (NSScreen.screens.map(\.frame.height).min() ?? 0) / 2
+        guard !owners.isEmpty else { return false }
+        return await Task.detached(priority: .userInitiated) {
+            guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return false }
+            let windowUp = windows.contains { window in
+                guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, owners.contains(pid),
+                      let layer = window[kCGWindowLayer as String] as? Int, layer >= 0,
+                      let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                      let frame = CGRect(dictionaryRepresentation: bounds) else { return false }
+                return frame.height >= minimumHeight
+            }
+            guard windowUp else { return false }
+            // 通知横幅也可能有一个高窗口；只有通知中心面板里有「编辑小组件」。
+            let identifiers = owners.compactMap { MenuBarAX.identifiers(pid: $0) }.flatMap { $0 }
+            return identifiers.isEmpty || identifiers.contains("widget-editor-button")
+        }.value
+    }
+
+    /// CoreGraphics 和辅助功能都用主屏左上角原点。
+    private static func isInMenuBar(_ point: CGPoint) -> Bool {
+        guard let primaryHeight = NSScreen.screens.first?.frame.maxY else { return false }
+        return NSScreen.screens.contains { screen in
+            let top = primaryHeight - screen.frame.maxY
+            let height = max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness)
+            return point.x >= screen.frame.minX && point.x <= screen.frame.maxX
+                && point.y >= top && point.y <= top + height
+        }
+    }
+
+    private static func clockFrame(at point: CGPoint, isLeftToRight: Bool) async -> CGRect? {
+        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").map(\.processIdentifier)
+        return await Task.detached(priority: .userInitiated) {
+            pids.flatMap { MenuBarAX.clockFrames(pid: $0) }
+                .first { MenuBarHiding.isClockClick(point, frame: $0, isLeftToRight: isLeftToRight) }
         }.value
     }
 
@@ -840,6 +945,46 @@ enum MenuBarAX {
             AXUIElementSetMessagingTimeout($0, 0.2)   // 默认要等 6 秒，app 忙的时候会卡住
             return Entry(element: $0, frame: frame($0), ident: string($0, kAXIdentifierAttribute))
         }
+    }
+
+    /// macOS 27 的时钟藏在「菜单栏 > 宿主组 > 时钟」里；每个屏幕各有一个。
+    nonisolated static func clockFrames(pid: pid_t) -> [CGRect] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var rawBar: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, "AXExtrasMenuBar" as CFString, &rawBar) == .success,
+              let rawBar else { return [] }
+        var out: [CGRect] = []
+        for group in children(rawBar as! AXUIElement) {
+            let host = frame(group)
+            for item in [group] + children(group)
+            where string(item, kAXIdentifierAttribute) == "com.apple.menuextra.clock" {
+                let own = frame(item)
+                guard own.width > 0 else { continue }
+                let top = host.height > 0 ? min(own.minY, host.minY) : own.minY
+                let bottom = host.height > 0 ? max(own.maxY, host.maxY) : own.maxY
+                out.append(CGRect(x: own.minX, y: top, width: own.width, height: bottom - top))
+            }
+        }
+        return out
+    }
+
+    /// 通知中心窗口里有限深度的 AXIdentifier；读不到时返回 nil。
+    nonisolated static func identifiers(pid: pid_t) -> [String]? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var rawWindows: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &rawWindows) == .success,
+              let windows = rawWindows as? [AXUIElement] else { return nil }
+        var out: [String] = []
+        for window in windows { collectIdentifiers(window, depth: 0, into: &out) }
+        return out
+    }
+
+    nonisolated private static func collectIdentifiers(_ element: AXUIElement, depth: Int, into out: inout [String]) {
+        if let id = string(element, kAXIdentifierAttribute) { out.append(id) }
+        guard depth < 5 else { return }
+        for child in children(element) { collectIdentifiers(child, depth: depth + 1, into: &out) }
     }
 
     nonisolated static func children(_ e: AXUIElement) -> [AXUIElement] {

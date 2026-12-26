@@ -36,6 +36,26 @@ import Testing
         #expect(!H.isDropFrame(.zero, between: marker, and: toggle))
     }
 
+    @Test func clockHitAreaAndReplayPoint() {
+        let clock = CGRect(x: 1400, y: 4, width: 80, height: 22)
+        #expect(H.isClockClick(CGPoint(x: 1394, y: 10), frame: clock), "靠相邻图标一侧多接 6 点")
+        #expect(!H.isClockClick(CGPoint(x: 1393, y: 10), frame: clock))
+        #expect(H.isClockClick(CGPoint(x: 1504, y: 10), frame: clock), "靠屏幕边缘一侧多接 24 点")
+        #expect(!H.isClockClick(CGPoint(x: 1505, y: 10), frame: clock))
+        #expect(!H.isClockClick(CGPoint(x: 1450, y: 26), frame: clock), "下边界不重复算进下一行")
+
+        let clicked = CGPoint(x: 1420, y: 12)
+        #expect(H.clockReplayPoint(original: clicked, frame: clock) == clicked)
+        #expect(H.clockReplayPoint(original: CGPoint(x: 100, y: 100), frame: clock) == CGPoint(x: 1440, y: 15))
+    }
+
+    @Test func clockHitAreaSupportsRightToLeftBars() {
+        let clock = CGRect(x: 20, y: 4, width: 80, height: 22)
+        #expect(H.isClockClick(CGPoint(x: -4, y: 10), frame: clock, isLeftToRight: false))
+        #expect(H.isClockClick(CGPoint(x: 106, y: 10), frame: clock, isLeftToRight: false))
+        #expect(!H.isClockClick(CGPoint(x: 107, y: 10), frame: clock, isLeftToRight: false))
+    }
+
     @Test func rowsWrap() {
         #expect(H.rows(Array(1...10), perRow: 4) == [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10]])
         #expect(H.rows([Int](), perRow: 4).isEmpty)
